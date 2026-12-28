@@ -3,7 +3,7 @@ use crate::java_detector::{detect_java_runtimes, JavaDetectionResult};
 use crate::lan_relay::{LanRelay, RelayConfig};
 use crate::network::{
     apply_windows_firewall_elevated, check_windows_firewall, get_firewall_command,
-    get_local_network_info,
+    get_local_network_info, FirewallStatus,
 };
 use crate::pingers::{ping_bedrock_server, ping_java_server};
 use crate::store::{
@@ -12,8 +12,9 @@ use crate::store::{
 };
 use crate::updater::AppUpdater;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
-use axum::extract::{Path as AxumPath, Query, State};
-use axum::http::{header, StatusCode};
+use axum::extract::{Path as AxumPath, Query, Request, State};
+use axum::http::{header, Method, StatusCode};
+use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, post};
 use axum::{Json, Router};
@@ -21,6 +22,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 use tokio::sync::{broadcast, Mutex};
 
 const INDEX_HTML: &str = include_str!("../../public/index.html");
@@ -34,6 +36,7 @@ pub struct AppState {
     pub updater: AppUpdater,
     pub events_tx: broadcast::Sender<String>,
     pub java_cache: Arc<Mutex<Option<JavaDetectionResult>>>,
+    pub firewall_cache: Arc<Mutex<Option<(Instant, u16, FirewallStatus)>>>,
 }
 
 impl AppState {
@@ -47,6 +50,48 @@ impl AppState {
         *self.java_cache.lock().await = Some(detected.clone());
         detected
     }
+
+    pub async fn get_firewall(&self, port: u16, force: bool) -> FirewallStatus {
+        if !force {
+            if let Some((ts, cached_port, status)) = self.firewall_cache.lock().await.clone() {
+                if cached_port == port && ts.elapsed() < Duration::from_secs(60) {
+                    return status;
+                }
+            }
+        }
+        let status = check_windows_firewall(port).await;
+        *self.firewall_cache.lock().await = Some((Instant::now(), port, status.clone()));
+        status
+    }
+}
+
+/// Security middleware: blocks DNS-rebinding & cross-origin browser CSRF/CSWSH against localhost API
+async fn localhost_guard(req: Request, next: Next) -> Response {
+    if let Some(host) = req.headers().get(header::HOST).and_then(|v| v.to_str().ok()) {
+        let host_only = host.split(':').next().unwrap_or("");
+        if host_only != "127.0.0.1" && host_only != "localhost" {
+            return err_resp(StatusCode::FORBIDDEN, "Forbidden host");
+        }
+    }
+
+    let needs_origin_check = matches!(
+        *req.method(),
+        Method::POST | Method::PUT | Method::DELETE | Method::PATCH
+    ) || req.uri().path() == "/ws";
+
+    if needs_origin_check {
+        if let Some(origin) = req.headers().get(header::ORIGIN).and_then(|v| v.to_str().ok()) {
+            let ok = origin.starts_with("http://127.0.0.1:")
+                || origin.starts_with("http://localhost:")
+                || origin == "http://127.0.0.1"
+                || origin == "http://localhost";
+            if !ok {
+                return err_resp(StatusCode::FORBIDDEN, "Cross-origin request blocked");
+            }
+        }
+    }
+
+    next.run(req).await
 }
 
 fn err_resp(status: StatusCode, msg: impl Into<String>) -> Response {
@@ -106,7 +151,7 @@ async fn api_overview(State(st): State<AppState>) -> impl IntoResponse {
     let java = st.get_java(false).await;
     let resolved_java = java.recommended.clone();
     let network = get_local_network_info();
-    let firewall = check_windows_firewall(active.bedrock_port).await;
+    let firewall = st.get_firewall(active.bedrock_port, false).await;
     let geyser = st.geyser.status().await;
     let relay = st.relay.status().await;
     let updater = st.updater.cached_or_default().await;
@@ -194,6 +239,7 @@ async fn api_geyser_start(State(st): State<AppState>) -> Response {
     let profile = get_active_profile(&store);
     if st.relay.status().await.running {
         st.relay.stop().await;
+        tokio::time::sleep(Duration::from_millis(150)).await;
     }
     let java = st.get_java(false).await;
     let Some(chosen) = java.recommended else {
@@ -268,6 +314,7 @@ async fn api_ping_bedrock(Json(body): Json<PingReq>) -> impl IntoResponse {
 async fn api_relay_start(State(st): State<AppState>, Json(cfg): Json<RelayConfig>) -> Response {
     if st.geyser.status().await.running {
         st.geyser.stop().await;
+        tokio::time::sleep(Duration::from_millis(150)).await;
     }
     match st.relay.start(cfg).await {
         Ok(s) => Json(json!({ "ok": true, "status": s })).into_response(),
@@ -280,11 +327,11 @@ async fn api_relay_stop(State(st): State<AppState>) -> impl IntoResponse {
     Json(json!({ "ok": true, "status": s }))
 }
 
-async fn api_fix_firewall(Json(body): Json<Value>) -> Response {
-    let port = body.get("port").and_then(|v| v.as_u64()).unwrap_or(19132) as u16;
+async fn api_fix_firewall(State(st): State<AppState>, Json(body): Json<Value>) -> Response {
+    let port = (body.get("port").and_then(|v| v.as_u64()).unwrap_or(19132) as u16).clamp(1024, 65534);
     match apply_windows_firewall_elevated(port).await {
         Ok(_) => {
-            let fw = check_windows_firewall(port).await;
+            let fw = st.get_firewall(port, true).await;
             Json(json!({ "ok": true, "firewall": fw })).into_response()
         }
         Err(e) => err_resp(StatusCode::BAD_REQUEST, e),
@@ -351,5 +398,6 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/network/fix-firewall", post(api_fix_firewall))
         .route("/api/updater/status", get(api_updater_status))
         .route("/api/updater/apply", post(api_updater_apply))
+        .layer(middleware::from_fn(localhost_guard))
         .with_state(state)
 }

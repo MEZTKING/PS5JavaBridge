@@ -1,14 +1,14 @@
 use std::path::PathBuf;
 
 pub fn data_root() -> PathBuf {
-    if let Ok(custom) = std::env::var("PS5JB_DATA_DIR") {
+    if let Ok(custom) = std::env::var("JAMPTOR_DATA_DIR") {
         if !custom.trim().is_empty() {
             return PathBuf::from(custom);
         }
     }
     if let Ok(appdata) = std::env::var("APPDATA") {
         if !appdata.trim().is_empty() {
-            return PathBuf::from(appdata).join("PS5JavaBridge");
+            return PathBuf::from(appdata).join("JamptorConnect");
         }
     }
     std::env::current_exe()

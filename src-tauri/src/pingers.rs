@@ -205,6 +205,7 @@ pub async fn ping_java_server(host: &str, port: u16, timeout_ms: u64) -> JavaPin
         let favicon = status
             .get("favicon")
             .and_then(|v| v.as_str())
+            .filter(|s| s.starts_with("data:image/") && s.len() <= 200_000)
             .map(|s| s.to_string());
 
         Ok::<JavaPingResult, String>(JavaPingResult {

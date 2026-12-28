@@ -7,6 +7,8 @@ const state = {
   lastJavaPing: null,
   lastBedrockPing: null,
   ws: null,
+  wsBackoffMs: 1000,
+  loadingOverview: false,
 };
 
 function $(id) {
@@ -110,7 +112,7 @@ function renderOverview() {
   $('heroServerTitle').textContent = activeProfile?.name || 'Select a Java Server';
   $('heroServerSubtitle').textContent =
     geyser.state === 'running'
-      ? `Open Minecraft on PS5 → Play → Friends → LAN Games and join "${activeProfile?.motd1 || 'PS5 Java Bridge'}".`
+      ? `Open Minecraft on PS5 → Play → Friends → LAN Games and join "${activeProfile?.motd1 || 'Jamptor Connect'}".`
       : `Target Java server: ${activeProfile?.javaHost || '127.0.0.1'}:${activeProfile?.javaPort || 25565}. Press Start Bridge when ready.`;
 
   // Missing Java 21 banner
@@ -281,12 +283,16 @@ function renderAuthBanner(auth) {
   const banner = $('authCodeBanner');
   if (auth && auth.code) {
     const isXbox = auth.kind === 'xbox-broadcast';
+    const safeUrl =
+      typeof auth.url === 'string' && auth.url.startsWith('https://')
+        ? auth.url
+        : 'https://www.microsoft.com/link';
     $('authCodeBadge').textContent = isXbox ? 'XBOX FRIEND BROADCAST' : 'MICROSOFT SIGN-IN';
     $('authCodeHeading').textContent = isXbox
       ? 'Sign in with your spare Xbox Friend account:'
       : 'Finish signing in for your PS5:';
     $('authCodeValue').textContent = auth.code;
-    $('openAuthUrlBtn').href = auth.url || 'https://www.microsoft.com/link';
+    $('openAuthUrlBtn').href = safeUrl;
     banner.classList.remove('hidden');
   } else {
     banner.classList.add('hidden');
@@ -300,12 +306,16 @@ function encodeInviteCode(profile) {
     p: profile.javaPort,
     a: profile.authType === 'offline' ? 'offline' : 'online',
   };
-  return 'PS5JB-' + btoa(unescape(encodeURIComponent(JSON.stringify(payload))));
+  return 'JAMPTOR-' + btoa(unescape(encodeURIComponent(JSON.stringify(payload))));
 }
 
 function decodeInviteCode(raw) {
   const trimmed = String(raw || '').trim();
-  const b64 = trimmed.startsWith('PS5JB-') ? trimmed.slice(6) : trimmed;
+  const b64 = trimmed.startsWith('JAMPTOR-')
+    ? trimmed.slice(8)
+    : trimmed.startsWith('PS5JB-')
+    ? trimmed.slice(6)
+    : trimmed;
   const parsed = JSON.parse(decodeURIComponent(escape(atob(b64))));
   if (!parsed || !parsed.h) throw new Error('Invalid invite code');
   return {
@@ -429,7 +439,7 @@ function renderAppUpdater() {
   const u = state.updaterInfo;
   if (!u) return;
 
-  const ver = `v${u.currentVersion || '1.0.3'}`;
+  const ver = `v${u.currentVersion || '2.1.0'}`;
   $('sidebarAppVersion').textContent = ver;
   $('updCurrentVersion').textContent = ver;
 
@@ -489,11 +499,15 @@ function renderLogs() {
 
 // --- Actions ---
 async function loadOverview() {
+  if (state.loadingOverview) return;
+  state.loadingOverview = true;
   try {
     state.overview = await api('/api/overview');
     renderOverview();
   } catch (err) {
     toast(err.message, 'error');
+  } finally {
+    state.loadingOverview = false;
   }
 }
 
@@ -607,6 +621,7 @@ function connectWebSocket() {
   state.ws = ws;
 
   ws.onopen = () => {
+    state.wsBackoffMs = 1000;
     $('wsDot').className = 'dot ok';
     $('wsLabel').textContent = 'Connected';
     if (state.restartingForUpdate) {
@@ -618,7 +633,9 @@ function connectWebSocket() {
   ws.onclose = () => {
     $('wsDot').className = 'dot err';
     $('wsLabel').textContent = 'Reconnecting...';
-    setTimeout(connectWebSocket, 2000);
+    const delay = state.wsBackoffMs;
+    state.wsBackoffMs = Math.min(5000, Math.round(state.wsBackoffMs * 1.6));
+    setTimeout(connectWebSocket, delay);
   };
 
   ws.onmessage = (ev) => {
@@ -665,7 +682,7 @@ function connectWebSocket() {
             p.target === 'java'
               ? 'Installing Java 21'
               : p.target === 'app'
-              ? 'Updating PS5JavaBridge'
+              ? 'Updating Jamptor Connect'
               : p.target === 'xbox'
               ? 'Friend Broadcast Extension'
               : 'Setting up GeyserMC';
@@ -714,7 +731,7 @@ function initEvents() {
         body: JSON.stringify({
           ...decoded,
           motd1: decoded.name,
-          motd2: 'PS5JavaBridge Crossplay',
+          motd2: 'Jamptor Connect Crossplay',
         }),
       });
       if (res.profile?.id) {
@@ -726,7 +743,7 @@ function initEvents() {
       refreshAllServerPings();
       toast(`Imported "${decoded.name}"! Ready to press Start Bridge.`, 'success');
     } catch (_) {
-      toast('Invalid invite code — double-check you copied the whole PS5JB-... code.', 'error');
+      toast('Invalid invite code — double-check you copied the whole JAMPTOR-... code.', 'error');
     }
   });
 
@@ -765,7 +782,7 @@ function initEvents() {
           javaPort: Number($('srvPort').value) || 25565,
           authType: $('srvAuth').value,
           motd1: $('srvName').value,
-          motd2: 'PS5JavaBridge Crossplay',
+          motd2: 'Jamptor Connect Crossplay',
         }),
       });
       // Automatically select newly added server

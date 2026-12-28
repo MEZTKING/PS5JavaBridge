@@ -1,9 +1,13 @@
 [package]
-name = "ps5-java-bridge"
-version = "2.0.0"
-description = "Connect PlayStation 5 Minecraft Bedrock players to Java Edition servers via GeyserMC"
+name = "jamptor-connect"
+version = "2.1.0"
+description = "Jamptor Connect — Connect PlayStation 5 Minecraft Bedrock players to Java Edition servers"
 authors = ["MEZTKING"]
 edition = "2021"
+
+[[bin]]
+name = "JamptorConnect"
+path = "src/main.rs"
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }

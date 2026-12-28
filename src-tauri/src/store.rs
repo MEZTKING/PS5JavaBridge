@@ -40,8 +40,8 @@ pub struct ServerProfile {
 fn default_bedrock_port() -> u16 { 19132 }
 fn default_webrtc_port() -> u16 { 19133 }
 fn default_transport() -> String { "both".to_string() }
-fn default_motd1() -> String { "PS5 Java Bridge".to_string() }
-fn default_motd2() -> String { "PS5JavaBridge Crossplay".to_string() }
+fn default_motd1() -> String { "Jamptor Connect".to_string() }
+fn default_motd2() -> String { "Jamptor Connect Crossplay".to_string() }
 fn default_max_players() -> u32 { 20 }
 fn default_cooldown() -> String { "crosshair".to_string() }
 
@@ -95,9 +95,9 @@ impl Default for StoreData {
                     bedrock_port: 19132,
                     webrtc_port: 19133,
                     transport: "both".to_string(),
-                    motd1: "PS5 Java Bridge".to_string(),
+                    motd1: "Jamptor Connect".to_string(),
                     motd2: "Local Java Edition World".to_string(),
-                    server_name: "PS5 Java Bridge".to_string(),
+                    server_name: "Jamptor Connect".to_string(),
                     max_players: 20,
                     above_bedrock_nether: true,
                     show_cooldown: "crosshair".to_string(),
@@ -113,9 +113,9 @@ impl Default for StoreData {
                     bedrock_port: 19132,
                     webrtc_port: 19133,
                     transport: "both".to_string(),
-                    motd1: "Java SMP via PS5 Bridge".to_string(),
-                    motd2: "PS5JavaBridge Crossplay".to_string(),
-                    server_name: "Java SMP Bridge".to_string(),
+                    motd1: "Java SMP via Jamptor Connect".to_string(),
+                    motd2: "Jamptor Connect Crossplay".to_string(),
+                    server_name: "Jamptor Connect".to_string(),
                     max_players: 50,
                     above_bedrock_nether: false,
                     show_cooldown: "crosshair".to_string(),
@@ -184,19 +184,26 @@ pub fn upsert_profile(input: ProfileInput) -> (StoreData, ServerProfile) {
         .collect::<String>();
     let name = if name.is_empty() { "Java Server".to_string() } else { name };
 
-    let java_host = input
+    let java_host: String = input
         .java_host
         .unwrap_or_else(|| "127.0.0.1".to_string())
         .trim()
-        .to_string();
+        .chars()
+        .filter(|c| !c.is_control() && *c != ' ')
+        .take(253)
+        .collect();
+    let java_host = if java_host.is_empty() { "127.0.0.1".to_string() } else { java_host };
     let java_port = input.java_port.unwrap_or(25565).max(1);
     let auth_type = match input.auth_type.as_deref() {
         Some("offline") => "offline".to_string(),
         Some("floodgate") => "floodgate".to_string(),
         _ => "online".to_string(),
     };
-    let bedrock_port = input.bedrock_port.unwrap_or(19132).max(1024);
-    let webrtc_port = input.webrtc_port.unwrap_or(bedrock_port.saturating_add(1));
+    let bedrock_port = input.bedrock_port.unwrap_or(19132).clamp(1024, 65534);
+    let webrtc_port = input
+        .webrtc_port
+        .unwrap_or(bedrock_port.saturating_add(1))
+        .clamp(1024, 65535);
 
     let clean = ServerProfile {
         id: id.clone(),
@@ -207,14 +214,15 @@ pub fn upsert_profile(input: ProfileInput) -> (StoreData, ServerProfile) {
         bedrock_port,
         webrtc_port,
         transport: input.transport.unwrap_or_else(|| "both".to_string()),
-        motd1: input.motd1.unwrap_or_else(|| name.clone()).chars().take(64).collect(),
+        motd1: input.motd1.unwrap_or_else(|| name.clone()).chars().filter(|c| !c.is_control()).take(64).collect(),
         motd2: input
             .motd2
-            .unwrap_or_else(|| "PS5JavaBridge Crossplay".to_string())
+            .unwrap_or_else(|| "Jamptor Connect Crossplay".to_string())
             .chars()
+            .filter(|c| !c.is_control())
             .take(64)
             .collect(),
-        server_name: input.server_name.unwrap_or(name).chars().take(64).collect(),
+        server_name: input.server_name.unwrap_or(name).chars().filter(|c| !c.is_control()).take(64).collect(),
         max_players: input.max_players.unwrap_or(20).clamp(1, 1000),
         above_bedrock_nether: input.above_bedrock_nether.unwrap_or(false),
         show_cooldown: input.show_cooldown.unwrap_or_else(|| "crosshair".to_string()),

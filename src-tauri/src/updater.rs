@@ -5,6 +5,7 @@ use std::fs;
 use std::io::Write;
 use std::os::windows::process::CommandExt;
 use std::sync::Arc;
+use std::time::Duration;
 use tokio::sync::{broadcast, Mutex};
 
 const CREATE_NO_WINDOW: u32 = 0x08000000;
@@ -19,6 +20,7 @@ pub struct ReleaseInfo {
     pub version: String,
     pub name: String,
     pub body: String,
+    #[serde(skip_serializing)]
     pub exe_url: Option<String>,
     pub exe_size: u64,
 }
@@ -47,10 +49,26 @@ fn parse_semver(v: &str) -> (u32, u32, u32) {
     (it.next().unwrap_or(0), it.next().unwrap_or(0), it.next().unwrap_or(0))
 }
 
+fn is_trusted_download_url(url: &str) -> bool {
+    url.starts_with("https://github.com/")
+        || url.starts_with("https://objects.githubusercontent.com/")
+        || url.starts_with("https://release-assets.githubusercontent.com/")
+}
+
+fn sanitize_filename_token(s: &str) -> String {
+    let cleaned: String = s
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '.' || *c == '-' || *c == '_')
+        .take(24)
+        .collect();
+    if cleaned.is_empty() { "latest".to_string() } else { cleaned }
+}
+
 impl AppUpdater {
     pub fn new(events_tx: broadcast::Sender<String>) -> Self {
         let http = reqwest::Client::builder()
-            .user_agent("PS5JavaBridge-Updater/2.0")
+            .user_agent("JamptorConnect-Updater/2.1")
+            .connect_timeout(Duration::from_secs(10))
             .build()
             .unwrap_or_else(|_| reqwest::Client::new());
         Self {
@@ -82,12 +100,12 @@ impl AppUpdater {
             .header("Accept", "application/vnd.github+json")
             .send()
             .await
-            .map_err(|e| e.to_string())?;
+            .map_err(|_| "Could not reach update server.".to_string())?;
 
         if !resp.status().is_success() {
             return Err(format!("Update server returned HTTP {}", resp.status()));
         }
-        let data: Value = resp.json().await.map_err(|e| e.to_string())?;
+        let data: Value = resp.json().await.map_err(|_| "Invalid update metadata.".to_string())?;
         let tag = data["tag_name"].as_str().unwrap_or("").to_string();
         let ver = tag.trim_start_matches(['v', 'V']).to_string();
         let name = data["name"].as_str().unwrap_or(&tag).to_string();
@@ -105,7 +123,10 @@ impl AppUpdater {
             })
             .map(|a| {
                 (
-                    a["browser_download_url"].as_str().map(|s| s.to_string()),
+                    a["browser_download_url"]
+                        .as_str()
+                        .filter(|u| is_trusted_download_url(u))
+                        .map(|s| s.to_string()),
                     a["size"].as_u64().unwrap_or(0),
                 )
             })
@@ -147,7 +168,8 @@ impl AppUpdater {
         }
         let exe_url = rel
             .exe_url
-            .ok_or_else(|| "Latest release does not include a Windows .exe yet.".to_string())?;
+            .filter(|u| is_trusted_download_url(u))
+            .ok_or_else(|| "Latest release does not include a verified Windows .exe.".to_string())?;
 
         let emit = |pct: u32, detail: &str| {
             let _ = self.events_tx.send(
@@ -159,14 +181,15 @@ impl AppUpdater {
             );
         };
 
-        emit(5, "Downloading new version...");
+        emit(5, "Downloading Jamptor Connect update...");
         let resp = self.http.get(&exe_url).send().await.map_err(|e| e.to_string())?;
         if !resp.status().is_success() {
             return Err(format!("Download failed (HTTP {})", resp.status()));
         }
 
         let total = resp.content_length().unwrap_or(rel.exe_size);
-        let dl_path = std::env::temp_dir().join(format!("PS5JavaBridge-update-{}.exe", rel.version));
+        let safe_ver = sanitize_filename_token(&rel.version);
+        let dl_path = std::env::temp_dir().join(format!("JamptorConnect-update-{}.exe", safe_ver));
         let mut file = fs::File::create(&dl_path).map_err(|e| e.to_string())?;
         let mut received: u64 = 0;
         let mut stream = resp.bytes_stream();
@@ -179,8 +202,17 @@ impl AppUpdater {
         }
         drop(file);
 
+        // Verify PE executable header ("MZ") and minimum size (> 1 MB) before swapping
+        let header_ok = fs::read(&dl_path)
+            .map(|b| b.len() > 1_000_000 && b.starts_with(b"MZ"))
+            .unwrap_or(false);
+        if !header_ok {
+            let _ = fs::remove_file(&dl_path);
+            return Err("Downloaded update binary failed integrity check.".to_string());
+        }
+
         let current_exe = std::env::current_exe().map_err(|e| e.to_string())?;
-        let bat_path = std::env::temp_dir().join("ps5jb-self-update.cmd");
+        let bat_path = std::env::temp_dir().join("jamptor-self-update.cmd");
         let bat = format!(
             "@echo off\r\nping 127.0.0.1 -n 3 > nul\r\ncopy /Y \"{}\" \"{}\" > nul\r\nif errorlevel 1 (\r\n  start \"\" \"{}\"\r\n) else (\r\n  del /F /Q \"{}\" > nul 2>&1\r\n  start \"\" \"{}\"\r\n)\r\ndel /F /Q \"%~f0\" > nul 2>&1\r\n",
             dl_path.display(),

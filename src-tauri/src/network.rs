@@ -84,10 +84,11 @@ pub fn get_local_network_info() -> NetworkInfo {
 }
 
 pub fn get_firewall_command(port: u16) -> String {
-    let p2 = port.saturating_add(1);
+    let p = port.clamp(1024, 65534);
+    let p2 = p + 1;
     format!(
-        "New-NetFirewallRule -DisplayName \"PS5JavaBridge Bedrock UDP\" -Direction Inbound -Protocol UDP -LocalPort {},{} -Action Allow; New-NetFirewallRule -DisplayName \"PS5JavaBridge NetherNet TCP\" -Direction Inbound -Protocol TCP -LocalPort {} -Action Allow",
-        port, p2, port
+        "New-NetFirewallRule -DisplayName \"Jamptor Connect Bedrock UDP\" -Direction Inbound -Protocol UDP -LocalPort {},{} -Action Allow; New-NetFirewallRule -DisplayName \"Jamptor Connect NetherNet TCP\" -Direction Inbound -Protocol TCP -LocalPort {} -Action Allow",
+        p, p2, p
     )
 }
 
@@ -97,7 +98,7 @@ pub async fn check_windows_firewall(port: u16) -> FirewallStatus {
         "$rules = Get-NetFirewallPortFilter -Protocol UDP -ErrorAction SilentlyContinue | \
          Where-Object {{ $_.LocalPort -eq '{}' -or $_.LocalPort -eq 'Any' }} | \
          Get-NetFirewallRule -ErrorAction SilentlyContinue | \
-         Where-Object {{ $_.Enabled -eq 'True' -and $_.Direction -eq 'Inbound' -and $_.Action -eq 'Allow' -and ($_.DisplayName -like '*Geyser*' -or $_.DisplayName -like '*PS5JavaBridge*' -or $_.DisplayName -like '*Bedrock*' -or $_.DisplayName -like '*Minecraft*' -or $_.DisplayName -like '*Java*') }} | \
+         Where-Object {{ $_.Enabled -eq 'True' -and $_.Direction -eq 'Inbound' -and $_.Action -eq 'Allow' -and ($_.DisplayName -like '*Jamptor*' -or $_.DisplayName -like '*Geyser*' -or $_.DisplayName -like '*PS5JavaBridge*' -or $_.DisplayName -like '*Bedrock*' -or $_.DisplayName -like '*Minecraft*' -or $_.DisplayName -like '*Java*') }} | \
          Select-Object -First 5 -ExpandProperty DisplayName; \
          if ($rules) {{ $rules -join '|' }} else {{ '' }}",
         port

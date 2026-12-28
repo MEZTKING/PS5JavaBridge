@@ -3,10 +3,13 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::collections::HashMap;
 use std::net::SocketAddr;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::net::{lookup_host, UdpSocket};
 use tokio::sync::{broadcast, watch, Mutex};
+
+const MAX_SESSIONS: usize = 64;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -29,6 +32,32 @@ pub struct RelayStats {
     pub bytes_relayed: u64,
 }
 
+#[derive(Default)]
+struct AtomicStats {
+    lan_pings_received: AtomicU64,
+    packets_to_remote: AtomicU64,
+    packets_to_client: AtomicU64,
+    bytes_relayed: AtomicU64,
+}
+
+impl AtomicStats {
+    fn reset(&self) {
+        self.lan_pings_received.store(0, Ordering::Relaxed);
+        self.packets_to_remote.store(0, Ordering::Relaxed);
+        self.packets_to_client.store(0, Ordering::Relaxed);
+        self.bytes_relayed.store(0, Ordering::Relaxed);
+    }
+
+    fn snapshot(&self) -> RelayStats {
+        RelayStats {
+            lan_pings_received: self.lan_pings_received.load(Ordering::Relaxed),
+            packets_to_remote: self.packets_to_remote.load(Ordering::Relaxed),
+            packets_to_client: self.packets_to_client.load(Ordering::Relaxed),
+            bytes_relayed: self.bytes_relayed.load(Ordering::Relaxed),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RelayStatus {
@@ -40,13 +69,13 @@ pub struct RelayStatus {
 struct RelayInner {
     running: bool,
     config: Option<RelayConfig>,
-    stats: RelayStats,
     stop_tx: Option<watch::Sender<bool>>,
 }
 
 #[derive(Clone)]
 pub struct LanRelay {
     inner: Arc<Mutex<RelayInner>>,
+    stats: Arc<AtomicStats>,
     events_tx: broadcast::Sender<String>,
 }
 
@@ -82,9 +111,9 @@ impl LanRelay {
             inner: Arc::new(Mutex::new(RelayInner {
                 running: false,
                 config: None,
-                stats: RelayStats::default(),
                 stop_tx: None,
             })),
+            stats: Arc::new(AtomicStats::default()),
             events_tx,
         }
     }
@@ -94,7 +123,7 @@ impl LanRelay {
         RelayStatus {
             running: g.running,
             config: g.config.clone(),
-            stats: g.stats.clone(),
+            stats: self.stats.snapshot(),
         }
     }
 
@@ -104,42 +133,56 @@ impl LanRelay {
     }
 
     pub async fn start(&self, cfg: RelayConfig) -> Result<RelayStatus, String> {
-        let host = cfg.remote_host.trim().to_string();
+        let host: String = cfg
+            .remote_host
+            .trim()
+            .chars()
+            .filter(|c| !c.is_control() && *c != ' ')
+            .take(253)
+            .collect();
         if host.is_empty() {
             return Err("Remote Geyser/Bedrock server IP is required.".to_string());
         }
+        let local_port = cfg.local_port.clamp(1024, 65534);
+        let remote_port = cfg.remote_port.max(1);
+        let clean_cfg = RelayConfig {
+            remote_host: host.clone(),
+            remote_port,
+            local_port,
+        };
 
         self.stop().await;
 
-        let remote_addr: SocketAddr = lookup_host(format!("{}:{}", host, cfg.remote_port))
+        let remote_addr: SocketAddr = lookup_host(format!("{}:{}", host, remote_port))
             .await
             .map_err(|e| format!("Could not resolve {}: {}", host, e))?
             .find(|a| a.is_ipv4())
             .ok_or_else(|| format!("No IPv4 address found for {}", host))?;
 
-        let local_sock = UdpSocket::bind(format!("0.0.0.0:{}", cfg.local_port))
+        let local_sock = UdpSocket::bind(format!("0.0.0.0:{}", local_port))
             .await
-            .map_err(|e| format!("Could not bind UDP {}: {} (Stop local Bridge first if using port 19132)", cfg.local_port, e))?;
+            .map_err(|e| format!("Could not bind UDP {}: {} (Stop local Bridge first if using port 19132)", local_port, e))?;
         let _ = local_sock.set_broadcast(true);
         let local_sock = Arc::new(local_sock);
 
         let (stop_tx, mut stop_rx) = watch::channel(false);
+        self.stats.reset();
         {
             let mut g = self.inner.lock().await;
             g.running = true;
-            g.config = Some(cfg.clone());
-            g.stats = RelayStats::default();
+            g.config = Some(clean_cfg);
             g.stop_tx = Some(stop_tx);
         }
 
         let inner_ref = self.inner.clone();
+        let stats_ref = self.stats.clone();
         let events_tx = self.events_tx.clone();
-        let local_port = cfg.local_port;
 
         tokio::spawn(async move {
             let sessions: Arc<Mutex<HashMap<SocketAddr, (Arc<UdpSocket>, Instant)>>> =
                 Arc::new(Mutex::new(HashMap::new()));
             let mut buf = [0u8; 4096];
+            let mut last_prune = Instant::now();
 
             loop {
                 tokio::select! {
@@ -149,31 +192,41 @@ impl LanRelay {
                     res = local_sock.recv_from(&mut buf) => {
                         let Ok((len, client_addr)) = res else { continue };
                         let data = &buf[..len];
-                        let is_ping = len > 0 && (data[0] == 0x01 || data[0] == 0x02);
 
-                        {
-                            let mut g = inner_ref.lock().await;
-                            if is_ping { g.stats.lan_pings_received += 1; }
-                            g.stats.packets_to_remote += 1;
-                            g.stats.bytes_relayed += len as u64;
+                        // Lock-free hot-path atomic counters
+                        if len > 0 && (data[0] == 0x01 || data[0] == 0x02) {
+                            stats_ref.lan_pings_received.fetch_add(1, Ordering::Relaxed);
                         }
+                        stats_ref.packets_to_remote.fetch_add(1, Ordering::Relaxed);
+                        stats_ref.bytes_relayed.fetch_add(len as u64, Ordering::Relaxed);
 
                         let upstream_sock = {
                             let mut map = sessions.lock().await;
-                            // Prune idle sessions > 60s
-                            map.retain(|_, (_, last)| last.elapsed() < Duration::from_secs(60));
+                            if last_prune.elapsed() >= Duration::from_secs(15) {
+                                map.retain(|_, (_, last)| last.elapsed() < Duration::from_secs(60));
+                                last_prune = Instant::now();
+                            }
                             if let Some((s, last)) = map.get_mut(&client_addr) {
                                 *last = Instant::now();
                                 s.clone()
                             } else {
+                                if map.len() >= MAX_SESSIONS {
+                                    // Evict oldest session to bound memory
+                                    if let Some(oldest_key) = map
+                                        .iter()
+                                        .min_by_key(|(_, (_, ts))| *ts)
+                                        .map(|(k, _)| *k)
+                                    {
+                                        map.remove(&oldest_key);
+                                    }
+                                }
                                 let Ok(new_s) = UdpSocket::bind("0.0.0.0:0").await else { continue };
                                 let new_s = Arc::new(new_s);
                                 map.insert(client_addr, (new_s.clone(), Instant::now()));
 
-                                // Spawn reader for upstream -> PS5 client
                                 let up_read = new_s.clone();
                                 let local_send = local_sock.clone();
-                                let inner_up = inner_ref.clone();
+                                let stats_up = stats_ref.clone();
                                 let mut up_stop = stop_rx.clone();
                                 tokio::spawn(async move {
                                     let mut rbuf = [0u8; 4096];
@@ -187,11 +240,8 @@ impl LanRelay {
                                                 } else {
                                                     rbuf[..rlen].to_vec()
                                                 };
-                                                {
-                                                    let mut g = inner_up.lock().await;
-                                                    g.stats.packets_to_client += 1;
-                                                    g.stats.bytes_relayed += outgoing.len() as u64;
-                                                }
+                                                stats_up.packets_to_client.fetch_add(1, Ordering::Relaxed);
+                                                stats_up.bytes_relayed.fetch_add(outgoing.len() as u64, Ordering::Relaxed);
                                                 let _ = local_send.send_to(&outgoing, client_addr).await;
                                             }
                                         }
@@ -212,7 +262,7 @@ impl LanRelay {
             let st = RelayStatus {
                 running: false,
                 config: g.config.clone(),
-                stats: g.stats.clone(),
+                stats: stats_ref.snapshot(),
             };
             let _ = events_tx.send(json!({ "type": "relayStatus", "payload": st }).to_string());
         });

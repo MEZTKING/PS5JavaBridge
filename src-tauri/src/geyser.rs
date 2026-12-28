@@ -10,10 +10,11 @@ use std::collections::{HashMap, VecDeque};
 use std::fs;
 use std::future::Future;
 use std::io::Write;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::process::Stdio;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
+use std::time::Duration;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::process::{ChildStdin, Command};
 use tokio::sync::{broadcast, Mutex};
@@ -25,6 +26,46 @@ const XBOX_DOWNLOAD_URL: &str =
     "https://github.com/MCXboxBroadcast/Broadcaster/releases/latest/download/MCXboxBroadcastExtension.jar";
 const ADOPTIUM_JAVA21_URL: &str =
     "https://api.adoptium.net/v3/binary/latest/21/ga/windows/x64/jre/hotspot/normal/eclipse";
+
+fn re_ansi() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| Regex::new(r"\x1b\[[0-9;]*[a-zA-Z]").unwrap())
+}
+fn re_auth_code() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| Regex::new(r"(?i)(?:enter the code|code:)\s+([A-Z0-9-]{6,16})").unwrap())
+}
+fn re_auth_hint() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| Regex::new(r"(?i)microsoft\.com/link|login\.live\.com|xbox|sign in").unwrap())
+}
+fn re_auth_url() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| Regex::new(r"(?i)(https://\S+(?:microsoft\.com|live\.com)/\S+)").unwrap())
+}
+fn re_player_join() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| {
+        Regex::new(r"(?i)\]\s*([^\s(]+)(?:\s*\(logged in as:\s*([^)]+)\))?\s+has connected to the Java server")
+            .unwrap()
+    })
+}
+fn re_player_leave() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| Regex::new(r"(?i)\]\s*([^\s(]+)(?:\s*\([^)]*\))?\s+has disconnected from").unwrap())
+}
+
+fn verify_jar_magic(path: &Path) -> bool {
+    let Ok(bytes) = fs::read(path) else { return false };
+    bytes.len() > 100_000 && bytes.starts_with(b"PK\x03\x04")
+}
+
+fn atomic_replace(tmp: &Path, dest: &Path) -> Result<(), String> {
+    if dest.exists() {
+        let _ = fs::remove_file(dest);
+    }
+    fs::rename(tmp, dest).map_err(|e| e.to_string())
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -123,14 +164,14 @@ fn ext_active_path() -> PathBuf { geyser_dir().join("extensions").join("MCXboxBr
 fn ext_disabled_path() -> PathBuf { geyser_dir().join("extensions-disabled").join("MCXboxBroadcastExtension.jar") }
 
 fn strip_ansi(s: &str) -> String {
-    let re = Regex::new(r"\x1b\[[0-9;]*[a-zA-Z]").unwrap();
-    re.replace_all(s, "").trim_end_matches('\r').to_string()
+    re_ansi().replace_all(s, "").trim_end_matches('\r').to_string()
 }
 
 impl GeyserManager {
     pub fn new(events_tx: broadcast::Sender<String>) -> Self {
         let http = reqwest::Client::builder()
-            .user_agent("PS5JavaBridge/2.0")
+            .user_agent("JamptorConnect/2.1")
+            .connect_timeout(Duration::from_secs(10))
             .build()
             .unwrap_or_else(|_| reqwest::Client::new());
         Self {
@@ -249,59 +290,49 @@ impl GeyserManager {
                 status_changed = true;
             }
 
-            // Detect Microsoft / Xbox device code
-            if let Ok(re_code) = Regex::new(r"(?i)(?:enter the code|code:)\s+([A-Z0-9-]{6,16})") {
-                if let Some(caps) = re_code.captures(line) {
-                    if Regex::new(r"(?i)microsoft\.com/link|login\.live\.com|xbox|sign in")
-                        .map(|r| r.is_match(line))
-                        .unwrap_or(false)
-                    {
-                        let url = Regex::new(r"(?i)(https?://\S+(?:microsoft\.com|live\.com)/\S+)")
-                            .ok()
-                            .and_then(|r| r.captures(line))
-                            .and_then(|c| c.get(1))
-                            .map(|m| m.as_str().trim_end_matches(&['.', ',', ')'][..]).to_string())
-                            .unwrap_or_else(|| "https://www.microsoft.com/link".to_string());
-                        let is_xbox = line.to_lowercase().contains("mcxboxbroadcast")
-                            || line.to_lowercase().contains("xbox");
-                        let auth = PendingAuthCode {
-                            code: caps[1].trim().to_string(),
-                            url,
-                            kind: if is_xbox { "xbox-broadcast".to_string() } else { "java-login".to_string() },
-                            detected_at: Utc::now().timestamp_millis(),
-                        };
-                        g.pending_auth = Some(auth.clone());
-                        auth_event = Some(Some(auth));
-                        status_changed = true;
-                    }
-                }
-            }
-
-            // Detect player joined
-            if let Ok(re_join) = Regex::new(r"(?i)\]\s*([^\s(]+)(?:\s*\(logged in as:\s*([^)]+)\))?\s+has connected to the Java server") {
-                if let Some(caps) = re_join.captures(line) {
-                    let bedrock_name = caps[1].to_string();
-                    let java_name = caps.get(2).map(|m| m.as_str().to_string()).unwrap_or_else(|| bedrock_name.clone());
-                    g.players.insert(
-                        bedrock_name.clone(),
-                        ConnectedPlayer {
-                            bedrock_name,
-                            java_name,
-                            connected_at: Utc::now().timestamp_millis(),
-                        },
-                    );
-                    g.pending_auth = None;
-                    auth_event = Some(None);
+            // Detect Microsoft / Xbox device code using pre-compiled regexes
+            if let Some(caps) = re_auth_code().captures(line) {
+                if re_auth_hint().is_match(line) {
+                    let url = re_auth_url()
+                        .captures(line)
+                        .and_then(|c| c.get(1))
+                        .map(|m| m.as_str().trim_end_matches(&['.', ',', ')'][..]).to_string())
+                        .unwrap_or_else(|| "https://www.microsoft.com/link".to_string());
+                    let is_xbox = line.to_lowercase().contains("mcxboxbroadcast")
+                        || line.to_lowercase().contains("xbox");
+                    let auth = PendingAuthCode {
+                        code: caps[1].trim().to_string(),
+                        url,
+                        kind: if is_xbox { "xbox-broadcast".to_string() } else { "java-login".to_string() },
+                        detected_at: Utc::now().timestamp_millis(),
+                    };
+                    g.pending_auth = Some(auth.clone());
+                    auth_event = Some(Some(auth));
                     status_changed = true;
                 }
             }
 
+            // Detect player joined
+            if let Some(caps) = re_player_join().captures(line) {
+                let bedrock_name = caps[1].to_string();
+                let java_name = caps.get(2).map(|m| m.as_str().to_string()).unwrap_or_else(|| bedrock_name.clone());
+                g.players.insert(
+                    bedrock_name.clone(),
+                    ConnectedPlayer {
+                        bedrock_name,
+                        java_name,
+                        connected_at: Utc::now().timestamp_millis(),
+                    },
+                );
+                g.pending_auth = None;
+                auth_event = Some(None);
+                status_changed = true;
+            }
+
             // Detect player disconnected
-            if let Ok(re_leave) = Regex::new(r"(?i)\]\s*([^\s(]+)(?:\s*\([^)]*\))?\s+has disconnected from") {
-                if let Some(caps) = re_leave.captures(line) {
-                    if g.players.remove(&caps[1]).is_some() {
-                        status_changed = true;
-                    }
+            if let Some(caps) = re_player_leave().captures(line) {
+                if g.players.remove(&caps[1]).is_some() {
+                    status_changed = true;
                 }
             }
         }
@@ -468,9 +499,13 @@ impl GeyserManager {
             }
         }
 
+        if !verify_jar_magic(&tmp_path) {
+            let _ = fs::remove_file(&tmp_path);
+            return Err("Downloaded Geyser-Standalone.jar failed integrity check.".to_string());
+        }
+
         let final_path = geyser_jar_path();
-        let _ = fs::remove_file(&final_path);
-        fs::rename(&tmp_path, &final_path).map_err(|e| e.to_string())?;
+        atomic_replace(&tmp_path, &final_path)?;
 
         let meta = GeyserBuildMeta {
             version: version.clone(),
@@ -561,7 +596,12 @@ impl GeyserManager {
             self.emit_progress("xbox", "downloading", pct, &format!("Downloading Friend Extension ({:.1} MB)...", received as f64 / 1_048_576.0));
         }
         drop(file);
-        fs::rename(&tmp, &active).map_err(|e| e.to_string())?;
+        if !verify_jar_magic(&tmp) {
+            let _ = fs::remove_file(&tmp);
+            self.emit_progress("xbox", "done", 100, "");
+            return Err("Downloaded MCXboxBroadcastExtension.jar failed integrity check.".to_string());
+        }
+        atomic_replace(&tmp, &active)?;
         self.emit_progress("xbox", "done", 100, "");
         self.emit_status().await;
         Ok(self.xbox_status(running))

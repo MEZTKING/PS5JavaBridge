@@ -17,7 +17,8 @@ use std::sync::Arc;
 use tauri::image::Image;
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{Manager, WebviewUrl, WebviewWindowBuilder, WindowEvent};
+use tauri::window::Color;
+use tauri::{Manager, RunEvent, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 use tokio::sync::{broadcast, Mutex};
 use updater::AppUpdater;
 
@@ -38,9 +39,10 @@ fn main() {
         updater: AppUpdater::new(events_tx.clone()),
         events_tx,
         java_cache: Arc::new(Mutex::new(None)),
+        firewall_cache: Arc::new(Mutex::new(None)),
     };
 
-    // Bind embedded Axum server (try 3855, fall back to random localhost port if busy)
+    // Bind embedded Axum server on loopback only before creating the WebView window
     let port: u16 = rt.block_on(async {
         let listener = match tokio::net::TcpListener::bind("127.0.0.1:3855").await {
             Ok(l) => l,
@@ -53,10 +55,11 @@ fn main() {
         tokio::spawn(async move {
             let _ = axum::serve(listener, router).await;
         });
-        // Warm up Java runtime detection in background
+        // Warm up Java & Firewall caches in background so initial UI is instant
         let st_bg = state.clone();
         tokio::spawn(async move {
             let _ = st_bg.get_java(true).await;
+            let _ = st_bg.get_firewall(19132, true).await;
         });
         bound_port
     });
@@ -64,8 +67,10 @@ fn main() {
     let app_url = format!("http://127.0.0.1:{}", port);
     let rt_tray = rt.clone();
     let st_tray = state.clone();
+    let rt_exit = rt.clone();
+    let st_exit = state.clone();
 
-    tauri::Builder::default()
+    let app = tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             if let Some(win) = app.get_webview_window("main") {
                 let _ = win.unminimize();
@@ -76,35 +81,35 @@ fn main() {
         .setup(move |app| {
             let icon = Image::from_bytes(ICON_PNG)?;
 
-            // Main desktop window pointed at our local embedded Rust server
             let url_parsed: tauri::Url = app_url.parse()?;
             let local_origin = app_url.clone();
             let win = WebviewWindowBuilder::new(app, "main", WebviewUrl::External(url_parsed))
-                .title("PS5JavaBridge — Play Java Minecraft on PS5")
+                .title("Jamptor Connect — Play Java Minecraft on PS5")
                 .inner_size(1140.0, 760.0)
                 .min_inner_size(860.0, 600.0)
+                .background_color(Color(8, 12, 22, 255))
                 .icon(icon.clone())?
                 .on_navigation(move |nav_url| {
                     let s = nav_url.as_str();
                     if s.starts_with(&local_origin) {
                         true
-                    } else if s.starts_with("http://") || s.starts_with("https://") {
+                    } else if s.starts_with("https://") {
                         let _ = open::that(s);
                         false
                     } else {
-                        true
+                        false
                     }
                 })
                 .on_new_window(|new_url, _| {
                     let s = new_url.as_str();
-                    if s.starts_with("http://") || s.starts_with("https://") {
+                    if s.starts_with("https://") {
                         let _ = open::that(s);
                     }
                     tauri::webview::NewWindowResponse::Deny
                 })
                 .build()?;
 
-            // Minimize to Windows System Tray on Close (X)
+            // Minimize cleanly to Windows System Tray on Close (X)
             let win_close = win.clone();
             win.on_window_event(move |event| {
                 if let WindowEvent::CloseRequested { api, .. } = event {
@@ -113,18 +118,18 @@ fn main() {
                 }
             });
 
-            // Native System Tray Icon & Menu
-            let open_item = MenuItem::with_id(app, "open", "Open PS5JavaBridge", true, None::<&str>)?;
+            // Native Windows System Tray Icon & Menu
+            let open_item = MenuItem::with_id(app, "open", "Open Jamptor Connect", true, None::<&str>)?;
             let start_item = MenuItem::with_id(app, "start", "Start Bridge", true, None::<&str>)?;
             let stop_item = MenuItem::with_id(app, "stop", "Stop Bridge", true, None::<&str>)?;
-            let quit_item = MenuItem::with_id(app, "quit", "Quit PS5JavaBridge", true, None::<&str>)?;
+            let quit_item = MenuItem::with_id(app, "quit", "Quit Jamptor Connect", true, None::<&str>)?;
             let tray_menu = Menu::with_items(app, &[&open_item, &start_item, &stop_item, &quit_item])?;
 
             let rt_menu = rt_tray.clone();
             let st_menu = st_tray.clone();
             TrayIconBuilder::new()
                 .icon(icon)
-                .tooltip("PS5JavaBridge — PS5 to Java Crossplay")
+                .tooltip("Jamptor Connect — PS5 to Java Crossplay")
                 .menu(&tray_menu)
                 .show_menu_on_left_click(false)
                 .on_menu_event(move |app_handle, ev| match ev.id().as_ref() {
@@ -154,11 +159,6 @@ fn main() {
                         });
                     }
                     "quit" => {
-                        let st = st_menu.clone();
-                        rt_menu.block_on(async move {
-                            let _ = st.geyser.stop().await;
-                            let _ = st.relay.stop().await;
-                        });
                         app_handle.exit(0);
                     }
                     _ => {}
@@ -181,6 +181,16 @@ fn main() {
 
             Ok(())
         })
-        .run(tauri::generate_context!())
-        .expect("Error while running PS5JavaBridge");
+        .build(tauri::generate_context!())
+        .expect("Error while building Jamptor Connect");
+
+    // Ensure GeyserMC & LAN Relay are always terminated cleanly when app exits
+    app.run(move |_app_handle, event| {
+        if let RunEvent::Exit = event {
+            rt_exit.block_on(async {
+                let _ = st_exit.geyser.stop().await;
+                let _ = st_exit.relay.stop().await;
+            });
+        }
+    });
 }
