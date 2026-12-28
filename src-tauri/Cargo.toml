@@ -1,6 +1,6 @@
 [package]
 name = "jamptor-connect"
-version = "2.2.0"
+version = "2.3.0"
 description = "Jamptor Connect — Connect PlayStation 5 Minecraft Bedrock players to Java Edition servers"
 authors = ["MEZTKING"]
 edition = "2021"
@@ -29,6 +29,7 @@ futures-util = "0.3"
 local-ip-address = "0.6"
 rand = "0.8"
 open = "5"
+zip = { version = "2", default-features = false, features = ["deflate"] }
 
 [profile.release]
 opt-level = "z"

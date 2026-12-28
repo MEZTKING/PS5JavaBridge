@@ -613,6 +613,10 @@ input:focus, select:focus { border-color: var(--ps-cyan); }
 .inline-relay-form input[type="text"] { flex: 1; min-width: 220px; }
 .port-input { width: 100px; flex-shrink: 0; }
 
+.pack-controls { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+.pack-url-form { display: flex; gap: 8px; flex: 1; min-width: 260px; }
+.pack-url-form input { flex: 1; }
+
 /* Updates & Checklist */
 .updater-card { border-color: rgba(56, 189, 248, 0.35); }
 .stats-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 14px; }

@@ -5,6 +5,7 @@ mod geyser;
 mod java_detector;
 mod lan_relay;
 mod network;
+mod packs;
 mod paths;
 mod pingers;
 mod store;

@@ -227,6 +227,9 @@ function renderOverview() {
     $('disableXboxBtn').classList.toggle('hidden', !xb.enabled);
   }
 
+  // Resource Packs list
+  renderPacksList(ov.packs || []);
+
   // Simple Engine Checklist in Updates tab
   const checks = [
     {
@@ -277,6 +280,72 @@ function renderOverview() {
     state.updaterInfo = ov.updater;
     renderAppUpdater();
   }
+}
+
+function renderPacksList(packs) {
+  const list = $('packsList');
+  if (!packs || packs.length === 0) {
+    list.innerHTML = '<div class="empty-state">No custom resource packs added yet. Drop a Java .zip or Bedrock .mcpack above to send it to your PS5 automatically.</div>';
+    return;
+  }
+  list.innerHTML = packs
+    .map((pk) => {
+      const details =
+        pk.kind === 'converted-java'
+          ? `Converted Java Pack • ${pk.customItemsCount} custom item(s), ${pk.vanillaTexturesCount} texture(s)`
+          : pk.kind === 'optional-pack'
+          ? 'Official Java UI & Animations Pack'
+          : 'Bedrock .mcpack';
+      const kb = (pk.sizeBytes / 1024).toFixed(0);
+      return `
+        <div class="player-row">
+          <div>
+            <strong>${escapeHtml(pk.name)}</strong>
+            <div class="muted" style="font-size:12px;">${escapeHtml(details)} • ${kb} KB</div>
+          </div>
+          <div style="display:flex;gap:6px;align-items:center;">
+            ${pk.sourceUrl ? `<button class="btn btn-ghost btn-xs pack-refresh-btn" data-id="${escapeHtml(pk.id)}">Refresh</button>` : ''}
+            <button class="btn btn-ghost btn-xs pack-del-btn" data-id="${escapeHtml(pk.id)}">Remove</button>
+          </div>
+        </div>`;
+    })
+    .join('');
+
+  list.querySelectorAll('.pack-refresh-btn').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      try {
+        btn.disabled = true;
+        toast('Refreshing resource pack from URL...', 'info');
+        const res = await api(`/api/packs/${encodeURIComponent(btn.dataset.id)}/refresh`, { method: 'POST' });
+        await loadOverview();
+        toast(
+          res.restartNeeded
+            ? 'Resource pack updated! Restart the bridge to send the new pack to PS5.'
+            : 'Resource pack updated!',
+          'success'
+        );
+      } catch (err) {
+        toast(err.message, 'error');
+      } finally {
+        btn.disabled = false;
+      }
+    });
+  });
+
+  list.querySelectorAll('.pack-del-btn').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      try {
+        const res = await api(`/api/packs/${encodeURIComponent(btn.dataset.id)}`, { method: 'DELETE' });
+        await loadOverview();
+        toast(
+          res.restartNeeded ? 'Pack removed (restart bridge to apply).' : 'Pack removed.',
+          'info'
+        );
+      } catch (err) {
+        toast(err.message, 'error');
+      }
+    });
+  });
 }
 
 function renderAuthBanner(auth) {
@@ -854,6 +923,85 @@ function initEvents() {
       }
     } catch (err) {
       toast(err.message, 'error');
+    }
+  });
+
+  // Resource Pack upload, URL import, and GeyserOptionalPack
+  $('packFileInput').addEventListener('change', async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    e.target.value = '';
+    try {
+      toast(`Converting & installing "${file.name}"...`, 'info');
+      const buf = await file.arrayBuffer();
+      const res = await fetch('/api/packs/upload', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/octet-stream',
+          'X-Filename': file.name,
+        },
+        body: buf,
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'Pack upload failed');
+      await loadOverview();
+      const extra =
+        data.pack?.kind === 'converted-java'
+          ? ` (${data.pack.customItemsCount} custom items mapped for PS5!)`
+          : '';
+      toast(
+        data.restartNeeded
+          ? `Installed "${data.pack?.name}"${extra} — restart the bridge to apply on PS5.`
+          : `Installed "${data.pack?.name}"${extra}!`,
+        'success'
+      );
+    } catch (err) {
+      toast(err.message, 'error');
+    }
+  });
+
+  $('packUrlForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const url = $('packUrlInput').value.trim();
+    if (!url) return;
+    try {
+      $('packUrlBtn').disabled = true;
+      toast('Downloading & converting resource pack from URL...', 'info');
+      const data = await api('/api/packs/from-url', {
+        method: 'POST',
+        body: JSON.stringify({ url }),
+      });
+      $('packUrlInput').value = '';
+      await loadOverview();
+      toast(
+        data.restartNeeded
+          ? `Imported "${data.pack?.name}" — restart bridge to send to PS5.`
+          : `Imported "${data.pack?.name}"!`,
+        'success'
+      );
+    } catch (err) {
+      toast(err.message, 'error');
+    } finally {
+      $('packUrlBtn').disabled = false;
+    }
+  });
+
+  $('installOptionalPackBtn').addEventListener('click', async () => {
+    try {
+      $('installOptionalPackBtn').disabled = true;
+      toast('Downloading GeyserOptionalPack...', 'info');
+      const data = await api('/api/packs/optional-pack', { method: 'POST' });
+      await loadOverview();
+      toast(
+        data.restartNeeded
+          ? 'Installed GeyserOptionalPack — restart bridge to apply.'
+          : 'Installed GeyserOptionalPack!',
+        'success'
+      );
+    } catch (err) {
+      toast(err.message, 'error');
+    } finally {
+      $('installOptionalPackBtn').disabled = false;
     }
   });
 

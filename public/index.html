@@ -55,7 +55,7 @@
           </div>
         </div>
         <div class="version-chip" aria-label="App Version">
-          <span id="sidebarAppVersion">v2.2.0</span>
+          <span id="sidebarAppVersion">v2.3.0</span>
           <span class="muted">Jamptor</span>
         </div>
         <div class="ws-indicator">
@@ -314,6 +314,35 @@
           </div>
         </div>
 
+        <!-- Resource Packs (Auto Java .zip -> Bedrock .mcpack Converter & Sync) -->
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <div class="guide-badge" style="background:rgba(245,158,11,0.2);color:#fcd34d;margin-bottom:6px;">CUSTOM SERVER TEXTURES &amp; ITEMS</div>
+              <h2>Resource Packs (Auto-Converts Java .zip → PS5)</h2>
+              <p class="muted">
+                Upload a <strong>Java resource pack (.zip)</strong> or <strong>Bedrock (.mcpack)</strong> — or paste a direct download link so you can refresh it in 1 click whenever the server pack updates.
+              </p>
+            </div>
+            <button class="btn btn-ghost btn-sm" id="installOptionalPackBtn">+ Java Animations Pack</button>
+          </div>
+
+          <div class="pack-controls">
+            <label class="btn btn-primary btn-sm" style="cursor:pointer;">
+              Choose .zip / .mcpack File
+              <input id="packFileInput" type="file" accept=".zip,.mcpack" class="hidden" />
+            </label>
+            <form id="packUrlForm" class="pack-url-form">
+              <input id="packUrlInput" type="url" placeholder="Or paste direct link to server resource pack (.zip or .mcpack)..." required />
+              <button type="submit" class="btn btn-secondary btn-sm" id="packUrlBtn">Import URL</button>
+            </form>
+          </div>
+
+          <div id="packsList" class="players-list" style="margin-top:12px;">
+            <div class="empty-state">No custom resource packs added yet.</div>
+          </div>
+        </div>
+
         <!-- Friend-Session Broadcaster (MCXboxBroadcast — Join From Any Wi-Fi / Hotspot!) -->
         <div class="card">
           <div class="card-header">
@@ -373,7 +402,7 @@
           <div class="stats-row">
             <div class="stat-box">
               <div class="stat-label">Your Version</div>
-              <div class="stat-val" id="updCurrentVersion">v2.2.0</div>
+              <div class="stat-val" id="updCurrentVersion">v2.3.0</div>
             </div>
             <div class="stat-box">
               <div class="stat-label">Latest Version</div>

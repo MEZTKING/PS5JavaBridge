@@ -5,15 +5,20 @@ use crate::network::{
     apply_windows_firewall_elevated, check_windows_firewall, get_firewall_command,
     get_local_network_info, FirewallStatus,
 };
+use crate::packs::{
+    import_pack_bytes, import_pack_from_url, install_geyser_optional_pack, load_pack_records,
+    remove_pack,
+};
 use crate::pingers::{ping_bedrock_server, ping_java_server};
 use crate::store::{
     delete_profile, get_active_profile, load_store, set_active_profile, set_remembered_gamertags,
     upsert_profile, ProfileInput,
 };
 use crate::updater::AppUpdater;
+use axum::body::Bytes;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
-use axum::extract::{Path as AxumPath, Query, Request, State};
-use axum::http::{header, Method, StatusCode};
+use axum::extract::{DefaultBodyLimit, Path as AxumPath, Query, Request, State};
+use axum::http::{header, HeaderMap, Method, StatusCode};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, post};
@@ -165,6 +170,7 @@ async fn api_overview(State(st): State<AppState>) -> impl IntoResponse {
         "geyser": geyser,
         "relay": relay,
         "updater": updater,
+        "packs": load_pack_records(),
         "network": network,
         "firewall": firewall,
         "firewallCommand": fw_cmd,
@@ -371,6 +377,79 @@ async fn api_updater_apply(State(st): State<AppState>) -> Response {
     }
 }
 
+async fn api_packs_list() -> impl IntoResponse {
+    Json(json!({ "packs": load_pack_records() }))
+}
+
+async fn api_packs_upload(State(st): State<AppState>, headers: HeaderMap, body: Bytes) -> Response {
+    let filename = headers
+        .get("x-filename")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("resource_pack.zip")
+        .to_string();
+    let base_item = headers
+        .get("x-base-item")
+        .and_then(|v| v.to_str().ok())
+        .map(|s| s.to_string());
+    match import_pack_bytes(&filename, &body, None, base_item) {
+        Ok(rec) => {
+            let restart_needed = st.geyser.status().await.running;
+            Json(json!({ "ok": true, "pack": rec, "packs": load_pack_records(), "restartNeeded": restart_needed })).into_response()
+        }
+        Err(e) => err_resp(StatusCode::BAD_REQUEST, e),
+    }
+}
+
+#[derive(Deserialize)]
+struct PackUrlReq {
+    url: String,
+    #[serde(rename = "baseItem")]
+    base_item: Option<String>,
+}
+
+async fn api_packs_from_url(State(st): State<AppState>, Json(req): Json<PackUrlReq>) -> Response {
+    match import_pack_from_url(&req.url, req.base_item).await {
+        Ok(rec) => {
+            let restart_needed = st.geyser.status().await.running;
+            Json(json!({ "ok": true, "pack": rec, "packs": load_pack_records(), "restartNeeded": restart_needed })).into_response()
+        }
+        Err(e) => err_resp(StatusCode::BAD_REQUEST, e),
+    }
+}
+
+async fn api_packs_optional(State(st): State<AppState>) -> Response {
+    match install_geyser_optional_pack().await {
+        Ok(rec) => {
+            let restart_needed = st.geyser.status().await.running;
+            Json(json!({ "ok": true, "pack": rec, "packs": load_pack_records(), "restartNeeded": restart_needed })).into_response()
+        }
+        Err(e) => err_resp(StatusCode::INTERNAL_SERVER_ERROR, e),
+    }
+}
+
+async fn api_packs_refresh(State(st): State<AppState>, AxumPath(id): AxumPath<String>) -> Response {
+    let existing = load_pack_records().into_iter().find(|p| p.id == id);
+    let Some(pack) = existing else {
+        return err_resp(StatusCode::NOT_FOUND, "Pack not found");
+    };
+    let Some(url) = pack.source_url else {
+        return err_resp(StatusCode::BAD_REQUEST, "This pack was uploaded from a local file — upload the new file to update it.");
+    };
+    match import_pack_from_url(&url, Some(pack.base_item)).await {
+        Ok(rec) => {
+            let restart_needed = st.geyser.status().await.running;
+            Json(json!({ "ok": true, "pack": rec, "packs": load_pack_records(), "restartNeeded": restart_needed })).into_response()
+        }
+        Err(e) => err_resp(StatusCode::BAD_REQUEST, e),
+    }
+}
+
+async fn api_packs_delete(State(st): State<AppState>, AxumPath(id): AxumPath<String>) -> impl IntoResponse {
+    let packs = remove_pack(&id);
+    let restart_needed = st.geyser.status().await.running;
+    Json(json!({ "ok": true, "packs": packs, "restartNeeded": restart_needed }))
+}
+
 pub fn build_router(state: AppState) -> Router {
     Router::new()
         .route("/", get(serve_index))
@@ -398,6 +477,12 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/network/fix-firewall", post(api_fix_firewall))
         .route("/api/updater/status", get(api_updater_status))
         .route("/api/updater/apply", post(api_updater_apply))
+        .route("/api/packs", get(api_packs_list))
+        .route("/api/packs/upload", post(api_packs_upload).layer(DefaultBodyLimit::max(80 * 1024 * 1024)))
+        .route("/api/packs/from-url", post(api_packs_from_url))
+        .route("/api/packs/optional-pack", post(api_packs_optional))
+        .route("/api/packs/{id}/refresh", post(api_packs_refresh))
+        .route("/api/packs/{id}", delete(api_packs_delete))
         .layer(middleware::from_fn(localhost_guard))
         .with_state(state)
 }
