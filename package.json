@@ -1,0 +1,37 @@
+{
+  "name": "ps5-java-bridge",
+  "version": "1.0.0",
+  "description": "Connect PlayStation 5 Minecraft Bedrock players to Minecraft Java Edition servers via GeyserMC Standalone, PS5 LAN Discovery/Relay, and DNS setup tools.",
+  "main": "server/index.js",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/MEZTKING/PS5JavaBridge.git"
+  },
+  "homepage": "https://github.com/MEZTKING/PS5JavaBridge",
+  "updater": {
+    "owner": "MEZTKING",
+    "repo": "PS5JavaBridge",
+    "branch": "main",
+    "channel": "releases"
+  },
+  "scripts": {
+    "start": "node server/index.js",
+    "dev": "node --watch server/index.js"
+  },
+  "keywords": [
+    "minecraft",
+    "ps5",
+    "bedrock",
+    "java",
+    "geysermc",
+    "floodgate",
+    "crossplay",
+    "lan-bridge"
+  ],
+  "license": "MIT",
+  "dependencies": {
+    "express": "^4.21.2",
+    "js-yaml": "^4.1.0",
+    "ws": "^8.18.0"
+  }
+}
