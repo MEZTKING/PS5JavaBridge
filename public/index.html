@@ -54,10 +54,10 @@
             <button class="icon-btn" id="copySidebarIpBtn" title="Copy IP">📋</button>
           </div>
         </div>
-        <a class="version-chip" id="sidebarRepoLink" href="https://github.com/MEZTKING/PS5JavaBridge" target="_blank" rel="noopener">
-          <span id="sidebarAppVersion">v1.0.2</span>
-          <span class="muted">GitHub ↗</span>
-        </a>
+        <div class="version-chip" aria-label="App Version">
+          <span id="sidebarAppVersion">v1.0.3</span>
+          <span class="muted">PS5 Bridge</span>
+        </div>
         <div class="ws-indicator">
           <span class="dot" id="wsDot"></span>
           <span id="wsLabel">Connecting...</span>
@@ -74,6 +74,22 @@
           <strong id="appUpdateBannerTitle">A new version of PS5JavaBridge is available!</strong>
         </div>
         <button class="btn btn-primary btn-sm" id="bannerInstallUpdateBtn">Update &amp; Restart</button>
+      </div>
+
+      <!-- Microsoft Device Login Auto-Popup Banner -->
+      <div class="auth-banner hidden" id="authCodeBanner">
+        <div class="auth-banner-left">
+          <span class="tag active-tag">MICROSOFT SIGN-IN</span>
+          <div>
+            <strong>Finish signing in for your PS5:</strong>
+            <span class="muted">Enter code <code class="auth-code-big" id="authCodeValue">--------</code> at microsoft.com/link</span>
+          </div>
+        </div>
+        <div class="auth-banner-actions">
+          <button class="btn btn-secondary btn-sm" id="copyAuthCodeBtn">Copy Code</button>
+          <a class="btn btn-primary btn-sm" id="openAuthUrlBtn" href="https://www.microsoft.com/link" target="_blank" rel="noopener">Open microsoft.com/link ↗</a>
+          <button class="icon-btn" id="dismissAuthCodeBtn" title="Dismiss">✕</button>
+        </div>
       </div>
 
       <!-- Download / Setup Progress Banner -->
@@ -151,9 +167,24 @@
           <div class="card">
             <div class="card-header">
               <h2>Java Servers</h2>
-              <button class="btn btn-ghost btn-sm" id="addServerBtn">+ Add Server</button>
+              <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                <button class="btn btn-ghost btn-sm" id="importInviteBtn">Paste Code</button>
+                <button class="btn btn-ghost btn-sm" id="addServerBtn">+ Add Server</button>
+              </div>
             </div>
             <div class="server-list" id="serverList"></div>
+
+            <!-- Inline Invite Code Import Form -->
+            <form id="inviteImportForm" class="simple-form hidden">
+              <div class="field">
+                <label for="inviteCodeInput">Paste Server Invite Code (PS5JB-...)</label>
+                <input id="inviteCodeInput" type="text" placeholder="PS5JB-eyJuYW1lIjoi..." required />
+              </div>
+              <div class="form-actions">
+                <button type="button" class="btn btn-ghost btn-sm" id="cancelInviteBtn">Cancel</button>
+                <button type="submit" class="btn btn-primary btn-sm">Add Server</button>
+              </div>
+            </form>
 
             <!-- Inline Simple Add/Edit Server Form -->
             <form id="serverForm" class="simple-form hidden">
@@ -246,7 +277,8 @@
               </div>
               <pre id="firewallCmdBox">Loading...</pre>
             </div>
-            <div style="margin-top:12px;">
+            <div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap;">
+              <button class="btn btn-primary btn-sm" id="autoFixFirewallBtn">Fix Firewall Automatically</button>
               <button class="btn btn-ghost btn-sm" id="testPs5DiscoveryBtn">Test Local PS5 Discovery</button>
             </div>
           </div>
@@ -307,13 +339,13 @@
 
       <!-- VIEW 3: UPDATES & STATUS -->
       <section class="view" id="view-updates">
-        <!-- Simple GitHub App Updater -->
+        <!-- Simple App Updater -->
         <div class="card updater-card">
           <div class="card-header">
             <div>
               <h2>App Updates</h2>
               <p class="muted">
-                Automatically checks <a id="updaterRepoAnchor" href="https://github.com/MEZTKING/PS5JavaBridge" target="_blank" rel="noopener" class="inline-link">MEZTKING/PS5JavaBridge</a> on GitHub. Your saved servers are always kept safe.
+                Automatically checks for updates online. Your saved servers and settings are always kept safe.
               </p>
             </div>
             <span class="status-tag" id="appUpdaterBadge">Checking...</span>
@@ -322,7 +354,7 @@
           <div class="stats-row">
             <div class="stat-box">
               <div class="stat-label">Your Version</div>
-              <div class="stat-val" id="updCurrentVersion">v1.0.2</div>
+              <div class="stat-val" id="updCurrentVersion">v1.0.3</div>
             </div>
             <div class="stat-box">
               <div class="stat-label">Latest Version</div>

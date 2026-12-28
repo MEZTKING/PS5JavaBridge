@@ -3,6 +3,7 @@ const state = {
   updaterInfo: null,
   restartingForUpdate: false,
   logs: [],
+  serverPings: {},
   lastJavaPing: null,
   lastBedrockPing: null,
   ws: null,
@@ -115,6 +116,9 @@ function renderOverview() {
   // Missing Java 21 banner
   const javaOk = Boolean(resolvedJava && resolvedJava.compatible);
   $('javaMissingAlert').classList.toggle('hidden', javaOk);
+
+  // Microsoft Device Login auto-popup banner
+  renderAuthBanner(geyser.pendingAuthCode);
 
   // 3-node pipeline
   const live = geyser.state === 'running';
@@ -264,21 +268,73 @@ function renderOverview() {
   }
 }
 
+function renderAuthBanner(auth) {
+  const banner = $('authCodeBanner');
+  if (auth && auth.code) {
+    $('authCodeValue').textContent = auth.code;
+    $('openAuthUrlBtn').href = auth.url || 'https://www.microsoft.com/link';
+    banner.classList.remove('hidden');
+  } else {
+    banner.classList.add('hidden');
+  }
+}
+
+function encodeInviteCode(profile) {
+  const payload = {
+    n: profile.name,
+    h: profile.javaHost,
+    p: profile.javaPort,
+    a: profile.authType === 'offline' ? 'offline' : 'online',
+  };
+  return 'PS5JB-' + btoa(unescape(encodeURIComponent(JSON.stringify(payload))));
+}
+
+function decodeInviteCode(raw) {
+  const trimmed = String(raw || '').trim();
+  const b64 = trimmed.startsWith('PS5JB-') ? trimmed.slice(6) : trimmed;
+  const parsed = JSON.parse(decodeURIComponent(escape(atob(b64))));
+  if (!parsed || !parsed.h) throw new Error('Invalid invite code');
+  return {
+    name: String(parsed.n || parsed.h).slice(0, 64),
+    javaHost: String(parsed.h).trim(),
+    javaPort: Number(parsed.p) || 25565,
+    authType: parsed.a === 'offline' ? 'offline' : 'online',
+  };
+}
+
 function renderServerList(store) {
   const list = $('serverList');
   list.innerHTML = store.profiles
     .map((p) => {
       const active = p.id === store.activeProfileId;
+      const ping = state.serverPings[p.id];
+      const iconHtml =
+        ping?.favicon && ping.favicon.startsWith('data:image/')
+          ? `<img class="server-icon" src="${escapeHtml(ping.favicon)}" alt="" />`
+          : `<div class="server-icon">⛏️</div>`;
+      let pingMeta = '';
+      if (ping) {
+        if (ping.online) {
+          pingMeta = `<div class="ping-pill"><span class="ping-dot online"></span><span>Online • ${ping.players?.online ?? 0}/${ping.players?.max ?? 0} • ${ping.latencyMs}ms</span></div>`;
+        } else {
+          pingMeta = `<div class="ping-pill"><span class="ping-dot offline"></span><span>Offline</span></div>`;
+        }
+      }
       return `
         <div class="server-item ${active ? 'active' : ''}" data-select="${escapeHtml(p.id)}">
-          <div>
-            <div class="server-item-title">
-              <span>${escapeHtml(p.name)}</span>
-              ${active ? '<span class="tag active-tag">Selected</span>' : ''}
+          <div class="server-item-left">
+            ${iconHtml}
+            <div>
+              <div class="server-item-title">
+                <span>${escapeHtml(p.name)}</span>
+                ${active ? '<span class="tag active-tag">Selected</span>' : ''}
+              </div>
+              <div class="server-item-addr">${escapeHtml(p.javaHost)}:${p.javaPort}</div>
+              ${pingMeta}
             </div>
-            <div class="server-item-addr">${escapeHtml(p.javaHost)}:${p.javaPort}</div>
           </div>
           <div class="server-item-actions">
+            <button class="btn btn-ghost btn-xs" data-share="${escapeHtml(p.id)}" title="Copy Invite Code for a Friend">Share</button>
             <button class="btn btn-ghost btn-xs" data-edit="${escapeHtml(p.id)}">Edit</button>
             ${
               store.profiles.length > 1
@@ -297,12 +353,19 @@ function renderServerList(store) {
       if (id === store.activeProfileId) return;
       try {
         await api(`/api/profiles/${encodeURIComponent(id)}/activate`, { method: 'POST' });
-        state.lastJavaPing = null;
+        state.lastJavaPing = state.serverPings[id] || null;
         await loadOverview();
         toast('Switched Java server.', 'success');
       } catch (err) {
         toast(err.message, 'error');
       }
+    });
+  });
+
+  list.querySelectorAll('button[data-share]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const prof = store.profiles.find((p) => p.id === btn.dataset.share);
+      if (prof) copyText(encodeInviteCode(prof), 'Copied Server Invite Code');
     });
   });
 
@@ -326,6 +389,18 @@ function renderServerList(store) {
   });
 }
 
+async function refreshAllServerPings() {
+  try {
+    const res = await api('/api/profiles/ping-all');
+    state.serverPings = res.pings || {};
+    const activeId = state.overview?.store?.activeProfileId;
+    if (activeId && state.serverPings[activeId]) {
+      state.lastJavaPing = state.serverPings[activeId];
+    }
+    if (state.overview) renderOverview();
+  } catch (_) {}
+}
+
 function openServerForm(profile = null) {
   $('srvId').value = profile?.id || '';
   $('srvName').value = profile?.name || '';
@@ -340,15 +415,9 @@ function renderAppUpdater() {
   const u = state.updaterInfo;
   if (!u) return;
 
-  const ver = `v${u.currentVersion || '1.0.1'}`;
+  const ver = `v${u.currentVersion || '1.0.3'}`;
   $('sidebarAppVersion').textContent = ver;
   $('updCurrentVersion').textContent = ver;
-
-  if (u.repoUrl) {
-    $('sidebarRepoLink').href = u.repoUrl;
-    $('updaterRepoAnchor').href = u.repoUrl;
-    $('updaterRepoAnchor').textContent = `${u.owner}/${u.repo}`;
-  }
 
   const latestLabel = u.latestRelease?.tagName || u.targetLabel || ver;
   $('updLatestVersion').textContent = latestLabel;
@@ -361,8 +430,8 @@ function renderAppUpdater() {
   if (u.error) {
     badge.textContent = 'Offline';
     badge.className = 'status-tag warn';
-    $('updStatusShort').textContent = 'Could not reach GitHub';
-    $('appUpdateNotes').textContent = `Could not check GitHub right now: ${u.error}`;
+    $('updStatusShort').textContent = 'Could not check right now';
+    $('appUpdateNotes').textContent = 'Could not check for updates right now. Please check your internet connection.';
     installBtn.disabled = true;
     banner.classList.add('hidden');
     navBadge.classList.add('hidden');
@@ -558,6 +627,11 @@ function connectWebSocket() {
           state.overview.geyser = msg.payload;
           renderOverview();
         }
+      } else if (msg.type === 'authCode') {
+        renderAuthBanner(msg.payload);
+        if (msg.payload?.code) {
+          toast(`Microsoft Sign-In Code Ready: ${msg.payload.code}`, 'success');
+        }
       } else if (msg.type === 'relayStatus') {
         if (state.overview) {
           state.overview.relay = msg.payload;
@@ -602,9 +676,67 @@ function initEvents() {
     btn.addEventListener('click', () => copyText(btn.dataset.copy, 'Copied DNS'));
   });
 
-  // Add/Edit server form
-  $('addServerBtn').addEventListener('click', () => openServerForm(null));
+  // Add/Edit server form & Invite Code Import
+  $('addServerBtn').addEventListener('click', () => {
+    $('inviteImportForm').classList.add('hidden');
+    openServerForm(null);
+  });
   $('cancelServerFormBtn').addEventListener('click', () => $('serverForm').classList.add('hidden'));
+
+  $('importInviteBtn').addEventListener('click', () => {
+    $('serverForm').classList.add('hidden');
+    $('inviteImportForm').classList.remove('hidden');
+    $('inviteCodeInput').focus();
+  });
+  $('cancelInviteBtn').addEventListener('click', () => $('inviteImportForm').classList.add('hidden'));
+  $('inviteImportForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      const decoded = decodeInviteCode($('inviteCodeInput').value);
+      const res = await api('/api/profiles', {
+        method: 'POST',
+        body: JSON.stringify({
+          ...decoded,
+          motd1: decoded.name,
+          motd2: 'PS5JavaBridge Crossplay',
+        }),
+      });
+      if (res.profile?.id) {
+        await api(`/api/profiles/${encodeURIComponent(res.profile.id)}/activate`, { method: 'POST' });
+      }
+      $('inviteCodeInput').value = '';
+      $('inviteImportForm').classList.add('hidden');
+      await loadOverview();
+      refreshAllServerPings();
+      toast(`Imported "${decoded.name}"! Ready to press Start Bridge.`, 'success');
+    } catch (_) {
+      toast('Invalid invite code — double-check you copied the whole PS5JB-... code.', 'error');
+    }
+  });
+
+  // Microsoft Auth Code popup buttons
+  $('copyAuthCodeBtn').addEventListener('click', () =>
+    copyText($('authCodeValue').textContent, 'Copied Sign-In Code')
+  );
+  $('dismissAuthCodeBtn').addEventListener('click', async () => {
+    renderAuthBanner(null);
+    await api('/api/geyser/dismiss-auth', { method: 'POST' }).catch(() => {});
+  });
+
+  // One-click Windows Firewall fix
+  $('autoFixFirewallBtn').addEventListener('click', async () => {
+    try {
+      $('autoFixFirewallBtn').disabled = true;
+      toast('Approve the Windows security prompt to allow PS5 LAN connections...', 'info');
+      await api('/api/network/fix-firewall', { method: 'POST', body: JSON.stringify({ port: 19132 }) });
+      await loadOverview();
+      toast('Windows Firewall updated! Your PS5 can now see LAN games.', 'success');
+    } catch (err) {
+      toast(err.message, 'error');
+    } finally {
+      $('autoFixFirewallBtn').disabled = false;
+    }
+  });
   $('serverForm').addEventListener('submit', async (e) => {
     e.preventDefault();
     try {
@@ -744,5 +876,7 @@ function initEvents() {
   initEvents();
   connectWebSocket();
   await loadOverview();
+  refreshAllServerPings();
+  setInterval(refreshAllServerPings, 30000);
   checkAppUpdates(true);
 })();

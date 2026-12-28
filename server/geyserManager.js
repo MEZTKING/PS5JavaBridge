@@ -42,6 +42,11 @@ class GeyserManager extends EventEmitter {
     this.players = new Map(); // bedrockName -> { bedrockName, javaName, connectedAt }
     this.downloading = false;
     this.downloadingJava = false;
+    this.pendingAuthCode = null; // { code, url, detectedAt }
+    this.autoRestart = true;
+    this.userRequestedStop = false;
+    this.crashRestartCount = 0;
+    this.lastRememberedGamertags = [];
   }
 
   appendLog(level, message, source = 'geyser') {
@@ -72,6 +77,19 @@ class GeyserManager extends EventEmitter {
       this.emit('status', this.getStatus());
     }
 
+    // Detect Microsoft OAuth Device Code login prompt so UI can pop up a 1-click button
+    const authCodeMatch = line.match(/enter the code\s+([A-Z0-9-]{6,16})/i);
+    if (authCodeMatch) {
+      const urlMatch = line.match(/(https?:\/\/\S+microsoft\.com\/\S+)/i);
+      this.pendingAuthCode = {
+        code: authCodeMatch[1].trim(),
+        url: (urlMatch ? urlMatch[1] : 'https://www.microsoft.com/link').replace(/[.,)]+$/, ''),
+        detectedAt: Date.now(),
+      };
+      this.emit('authCode', this.pendingAuthCode);
+      this.emit('status', this.getStatus());
+    }
+
     // Detect player joined Java server:
     // Example: "Steve (logged in as: JavaSteve) has connected to the Java server"
     const joinMatch = line.match(
@@ -80,11 +98,13 @@ class GeyserManager extends EventEmitter {
     if (joinMatch) {
       const bedrockName = joinMatch[1];
       const javaName = joinMatch[2] || bedrockName;
+      this.pendingAuthCode = null;
       this.players.set(bedrockName, {
         bedrockName,
         javaName,
         connectedAt: Date.now(),
       });
+      this.emit('authCode', null);
       this.emit('status', this.getStatus());
       return;
     }
@@ -487,6 +507,9 @@ class GeyserManager extends EventEmitter {
     this.applyProfileToConfig(profile, rememberedGamertags);
     this.activeProfile = profile;
     this.javaPathInUse = javaPath;
+    this.lastRememberedGamertags = rememberedGamertags || [];
+    this.userRequestedStop = false;
+    this.pendingAuthCode = null;
     this.players.clear();
     this.state = 'starting';
     this.startedAt = Date.now();
@@ -542,6 +565,7 @@ class GeyserManager extends EventEmitter {
     });
 
     child.on('exit', (code, signal) => {
+      const wasUnexpected = !this.userRequestedStop && code !== 0;
       this.appendLog(
         code === 0 ? 'info' : 'warn',
         `GeyserMC exited (code=${code ?? 'null'}, signal=${signal ?? 'none'}).`,
@@ -550,8 +574,29 @@ class GeyserManager extends EventEmitter {
       this.proc = null;
       this.state = 'stopped';
       this.startedAt = null;
+      this.pendingAuthCode = null;
       this.players.clear();
       this.emit('status', this.getStatus());
+
+      // Auto-restart watchdog on unexpected crash
+      if (wasUnexpected && this.autoRestart && this.activeProfile && this.javaPathInUse && this.crashRestartCount < 5) {
+        this.crashRestartCount++;
+        const delayMs = Math.min(10000, 2500 * this.crashRestartCount);
+        this.appendLog(
+          'warn',
+          `Watchdog: GeyserMC stopped unexpectedly. Auto-restarting in ${(delayMs / 1000).toFixed(1)}s (attempt ${this.crashRestartCount}/5)...`,
+          'system'
+        );
+        setTimeout(() => {
+          if (this.state === 'stopped' && !this.userRequestedStop) {
+            this.start(this.activeProfile, this.javaPathInUse, this.lastRememberedGamertags).catch((e) => {
+              this.appendLog('error', `Watchdog restart failed: ${e.message}`, 'system');
+            });
+          }
+        }, delayMs);
+      } else {
+        this.crashRestartCount = 0;
+      }
     });
 
     return this.getStatus();
@@ -568,6 +613,9 @@ class GeyserManager extends EventEmitter {
   }
 
   async stop() {
+    this.userRequestedStop = true;
+    this.crashRestartCount = 0;
+    this.pendingAuthCode = null;
     if (!this.proc || this.state === 'stopped') {
       this.state = 'stopped';
       this.emit('status', this.getStatus());
@@ -623,6 +671,8 @@ class GeyserManager extends EventEmitter {
       activeProfile: this.activeProfile,
       javaPathInUse: this.javaPathInUse,
       players: Array.from(this.players.values()),
+      pendingAuthCode: this.pendingAuthCode,
+      autoRestart: this.autoRestart,
       installedMeta: this.getInstalledMeta(),
       downloading: this.downloading,
       downloadingJava: this.downloadingJava,

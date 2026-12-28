@@ -116,8 +116,25 @@ function checkWindowsFirewall(port = 19132) {
   });
 }
 
+function applyWindowsFirewallElevated(port = 19132) {
+  return new Promise((resolve, reject) => {
+    if (process.platform !== 'win32') {
+      return reject(new Error('One-click firewall setup is only supported on Windows.'));
+    }
+    const inner = getFirewallCommand(port).replace(/'/g, "''");
+    const ps = `Start-Process powershell.exe -Verb RunAs -Wait -ArgumentList '-NoProfile','-ExecutionPolicy','Bypass','-Command','${inner}'`;
+    execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', ps], { timeout: 60000 }, (err) => {
+      if (err) {
+        return reject(new Error('Firewall prompt was cancelled or failed. You can still copy and run the command manually.'));
+      }
+      resolve(true);
+    });
+  });
+}
+
 module.exports = {
   getLocalNetworkInfo,
   getFirewallCommand,
   checkWindowsFirewall,
+  applyWindowsFirewallElevated,
 };

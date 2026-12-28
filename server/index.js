@@ -3,7 +3,12 @@ const path = require('path');
 const express = require('express');
 const { WebSocketServer } = require('ws');
 
-const { getLocalNetworkInfo, checkWindowsFirewall, getFirewallCommand } = require('./networkUtils');
+const {
+  getLocalNetworkInfo,
+  checkWindowsFirewall,
+  getFirewallCommand,
+  applyWindowsFirewallElevated,
+} = require('./networkUtils');
 const { detectJavaRuntimes } = require('./javaDetector');
 const { pingJavaServer } = require('./javaPinger');
 const { pingBedrockServer } = require('./bedrockPinger');
@@ -57,6 +62,7 @@ function broadcast(type, payload) {
 
 geyser.on('log', (entry) => broadcast('log', entry));
 geyser.on('status', (status) => broadcast('geyserStatus', status));
+geyser.on('authCode', (auth) => broadcast('authCode', auth));
 geyser.on('downloadProgress', (prog) => broadcast('downloadProgress', prog));
 
 lanRelay.on('log', (entry) => {
@@ -379,6 +385,39 @@ app.get('/api/network', async (req, res) => {
   const network = getLocalNetworkInfo();
   const firewall = await checkWindowsFirewall(port);
   res.json({ network, firewall, firewallCommand: getFirewallCommand(port) });
+});
+
+app.post('/api/network/fix-firewall', async (req, res) => {
+  try {
+    const port = Number(req.body?.port) || 19132;
+    await applyWindowsFirewallElevated(port);
+    const firewall = await checkWindowsFirewall(port);
+    res.json({ ok: true, firewall });
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+// Ping all saved servers in parallel for live green/red status dots + icons
+app.get('/api/profiles/ping-all', async (req, res) => {
+  const store = profilesStore.loadStore();
+  const results = await Promise.all(
+    store.profiles.map(async (p) => {
+      const resPing = await pingJavaServer(p.javaHost, p.javaPort, 3000).catch((e) => ({
+        online: false,
+        error: e.message,
+      }));
+      return [p.id, resPing];
+    })
+  );
+  res.json({ pings: Object.fromEntries(results) });
+});
+
+// Dismiss pending Microsoft auth code banner
+app.post('/api/geyser/dismiss-auth', (req, res) => {
+  geyser.pendingAuthCode = null;
+  broadcast('authCode', null);
+  res.json({ ok: true });
 });
 
 // In-App GitHub Updater endpoints
