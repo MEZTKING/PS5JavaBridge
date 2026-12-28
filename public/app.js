@@ -147,22 +147,55 @@ function renderOverview() {
   renderServerList(store);
 
   // Connected Players
+  const remembered = store.rememberedGamertags || [];
+  const rememberedLower = new Set(remembered.map((g) => g.toLowerCase()));
   $('playerCountBadge').textContent = `${geyser.players.length} Online`;
   if (geyser.players.length > 0) {
     $('playersList').innerHTML = geyser.players
-      .map(
-        (pl) => `
+      .map((pl) => {
+        const isSaved = rememberedLower.has(String(pl.bedrockName).toLowerCase());
+        return `
         <div class="player-row">
           <strong>${escapeHtml(pl.bedrockName)}</strong>
-          <span class="tag green">Playing</span>
-        </div>`
-      )
+          <div style="display:flex;gap:6px;align-items:center;">
+            ${
+              !isSaved
+                ? `<button class="btn btn-ghost btn-xs remember-player-btn" data-gamertag="${escapeHtml(pl.bedrockName)}">Remember Login</button>`
+                : `<span class="tag green">Remembered</span>`
+            }
+            <span class="tag green">Playing</span>
+          </div>
+        </div>`;
+      })
       .join('');
+    $('playersList').querySelectorAll('.remember-player-btn').forEach((btn) => {
+      btn.addEventListener('click', () => addRememberedGamertag(btn.dataset.gamertag));
+    });
   } else {
     $('playersList').innerHTML = `
       <div class="empty-state">
         ${live ? 'Bridge is live! Join from your PS5 Friends → LAN Games tab.' : 'Start the bridge to play on your PS5.'}
       </div>`;
+  }
+
+  // Remembered Microsoft Logins (Geyser saved-user-logins)
+  $('clearTokensBtn').classList.toggle('hidden', !geyser.installedMeta?.hasSavedTokens);
+  const tagsBox = $('rememberedTagsList');
+  if (remembered.length > 0) {
+    tagsBox.innerHTML = remembered
+      .map(
+        (tag) => `
+        <span class="gamertag-chip">
+          <span>✓ ${escapeHtml(tag)}</span>
+          <button type="button" data-remove-tag="${escapeHtml(tag)}" title="Remove">×</button>
+        </span>`
+      )
+      .join('');
+    tagsBox.querySelectorAll('button[data-remove-tag]').forEach((btn) => {
+      btn.addEventListener('click', () => removeRememberedGamertag(btn.dataset.removeTag));
+    });
+  } else {
+    tagsBox.innerHTML = '';
   }
 
   // Relay Status
@@ -437,6 +470,43 @@ async function installAppUpdate() {
   }
 }
 
+async function addRememberedGamertag(tag) {
+  const clean = String(tag || '').trim();
+  if (!clean) return;
+  const current = state.overview?.store?.rememberedGamertags || [];
+  const next = [...current, clean];
+  try {
+    const res = await api('/api/remembered-logins', {
+      method: 'POST',
+      body: JSON.stringify({ gamertags: next }),
+    });
+    await loadOverview();
+    toast(
+      res.restartNeeded
+        ? `Saved "${clean}"! Restart the bridge once to activate Remember Login.`
+        : `Saved "${clean}" — your Microsoft login will be remembered after your next sign-in!`,
+      'success'
+    );
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+}
+
+async function removeRememberedGamertag(tag) {
+  const current = state.overview?.store?.rememberedGamertags || [];
+  const next = current.filter((g) => g.toLowerCase() !== String(tag).toLowerCase());
+  try {
+    await api('/api/remembered-logins', {
+      method: 'POST',
+      body: JSON.stringify({ gamertags: next }),
+    });
+    await loadOverview();
+    toast(`Removed "${tag}" from remembered logins.`, 'info');
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+}
+
 async function downloadPortableJava() {
   try {
     toast('Installing Java 21 automatically (~45 MB)...', 'info');
@@ -558,6 +628,25 @@ function initEvents() {
       state.lastJavaPing = null;
       await loadOverview();
       toast('Server saved and selected!', 'success');
+    } catch (err) {
+      toast(err.message, 'error');
+    }
+  });
+
+  // Remember Microsoft Login form
+  $('rememberForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const val = $('rememberInput').value.trim();
+    if (!val) return;
+    $('rememberInput').value = '';
+    await addRememberedGamertag(val);
+  });
+
+  $('clearTokensBtn').addEventListener('click', async () => {
+    try {
+      await api('/api/remembered-logins/clear-tokens', { method: 'POST' });
+      await loadOverview();
+      toast('Cleared cached Microsoft login tokens.', 'info');
     } catch (err) {
       toast(err.message, 'error');
     }

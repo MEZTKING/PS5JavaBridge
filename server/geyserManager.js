@@ -12,6 +12,7 @@ const GEYSER_JAR = path.join(GEYSER_DIR, 'Geyser-Standalone.jar');
 const GEYSER_CONFIG = path.join(GEYSER_DIR, 'config.yml');
 const GEYSER_META = path.join(GEYSER_DIR, 'meta.json');
 const FLOODGATE_KEY = path.join(GEYSER_DIR, 'key.pem');
+const SAVED_TOKENS_FILE = path.join(GEYSER_DIR, 'saved-refresh-tokens.json');
 
 const GEYSER_API_LATEST =
   'https://download.geysermc.org/v2/projects/geyser/versions/latest/builds/latest';
@@ -117,6 +118,7 @@ class GeyserManager extends EventEmitter {
       jarSize,
       configExists: fs.existsSync(GEYSER_CONFIG),
       floodgateKeyExists: fs.existsSync(FLOODGATE_KEY),
+      hasSavedTokens: fs.existsSync(SAVED_TOKENS_FILE),
       meta,
     };
   }
@@ -326,7 +328,7 @@ class GeyserManager extends EventEmitter {
     }
   }
 
-  applyProfileToConfig(profile) {
+  applyProfileToConfig(profile, rememberedGamertags = null) {
     ensureGeyserDir();
     let cfg = {};
 
@@ -416,12 +418,29 @@ class GeyserManager extends EventEmitter {
       'floodgate-key-file': cfg.advanced?.['floodgate-key-file'] || 'key.pem',
     };
 
+    if (Array.isArray(rememberedGamertags)) {
+      cfg['saved-user-logins'] =
+        rememberedGamertags.length > 0
+          ? rememberedGamertags
+          : ['ThisExampleUsernameShouldBeLongEnoughToNeverBeAnXboxUsername'];
+    }
+
     cfg['debug-mode'] = cfg['debug-mode'] ?? false;
     cfg['config-version'] = Math.max(12, Number(cfg['config-version']) || 12);
 
     const dumped = yaml.dump(cfg, { lineWidth: 120, noRefs: true });
     fs.writeFileSync(GEYSER_CONFIG, dumped, 'utf8');
     return dumped;
+  }
+
+  clearSavedTokens() {
+    if (fs.existsSync(SAVED_TOKENS_FILE)) {
+      fs.unlinkSync(SAVED_TOKENS_FILE);
+      this.appendLog('info', 'Cleared cached Microsoft refresh tokens (saved-refresh-tokens.json).', 'system');
+      this.emit('status', this.getStatus());
+      return true;
+    }
+    return false;
   }
 
   readRawConfig() {
@@ -446,7 +465,7 @@ class GeyserManager extends EventEmitter {
     this.emit('status', this.getStatus());
   }
 
-  async start(profile, javaPath) {
+  async start(profile, javaPath, rememberedGamertags = []) {
     if (this.state !== 'stopped') {
       throw new Error(`GeyserMC is currently ${this.state}.`);
     }
@@ -465,7 +484,7 @@ class GeyserManager extends EventEmitter {
       );
     }
 
-    this.applyProfileToConfig(profile);
+    this.applyProfileToConfig(profile, rememberedGamertags);
     this.activeProfile = profile;
     this.javaPathInUse = javaPath;
     this.players.clear();

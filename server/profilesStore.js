@@ -8,6 +8,7 @@ const STORE_FILE = path.join(DATA_DIR, 'profiles.json');
 const DEFAULT_STORE = {
   activeProfileId: 'local-java',
   selectedJavaPath: 'auto',
+  rememberedGamertags: [],
   profiles: [
     {
       id: 'local-java',
@@ -82,6 +83,9 @@ function loadStore() {
       relayPresets: Array.isArray(parsed.relayPresets)
         ? parsed.relayPresets
         : structuredClone(DEFAULT_STORE.relayPresets),
+      rememberedGamertags: Array.isArray(parsed.rememberedGamertags)
+        ? parsed.rememberedGamertags.map((g) => String(g).trim()).filter(Boolean)
+        : [],
     };
   } catch (_) {
     return structuredClone(DEFAULT_STORE);
@@ -166,6 +170,25 @@ function setSelectedJavaPath(javaPath) {
   return store;
 }
 
+function setRememberedGamertags(gamertags) {
+  const store = loadStore();
+  const seen = new Set();
+  const clean = [];
+  for (const raw of Array.isArray(gamertags) ? gamertags : []) {
+    const tag = String(raw || '').trim().slice(0, 32);
+    if (!tag) continue;
+    const key = tag.toLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      clean.push(tag);
+    }
+    if (clean.length >= 20) break;
+  }
+  store.rememberedGamertags = clean;
+  saveStore(store);
+  return store;
+}
+
 function upsertRelayPreset(presetInput) {
   const store = loadStore();
   const id = presetInput.id || `relay-${crypto.randomBytes(4).toString('hex')}`;
@@ -194,5 +217,6 @@ module.exports = {
   deleteProfile,
   setActiveProfile,
   setSelectedJavaPath,
+  setRememberedGamertags,
   upsertRelayPreset,
 };

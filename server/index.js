@@ -197,7 +197,7 @@ app.post('/api/geyser/start', async (req, res) => {
       });
     }
 
-    const status = await geyser.start(profile, chosenJava.path);
+    const status = await geyser.start(profile, chosenJava.path, store.rememberedGamertags || []);
     res.json({ ok: true, status });
   } catch (err) {
     res.status(400).json({ error: err.message });
@@ -275,10 +275,38 @@ app.post('/api/profiles', (req, res) => {
 app.post('/api/profiles/:id/activate', (req, res) => {
   try {
     const result = profilesStore.setActiveProfile(req.params.id);
-    geyser.applyProfileToConfig(result.profile);
+    geyser.applyProfileToConfig(result.profile, result.store.rememberedGamertags || []);
     res.json(result);
   } catch (err) {
     res.status(400).json({ error: err.message });
+  }
+});
+
+// Remember Microsoft Login (Geyser saved-user-logins)
+app.post('/api/remembered-logins', (req, res) => {
+  try {
+    const { gamertags } = req.body || {};
+    const store = profilesStore.setRememberedGamertags(gamertags);
+    const active = profilesStore.getActiveProfile(store);
+    if (active) {
+      geyser.applyProfileToConfig(active, store.rememberedGamertags);
+    }
+    res.json({
+      ok: true,
+      rememberedGamertags: store.rememberedGamertags,
+      restartNeeded: geyser.getStatus().running,
+    });
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+app.post('/api/remembered-logins/clear-tokens', (req, res) => {
+  try {
+    const cleared = geyser.clearSavedTokens();
+    res.json({ ok: true, cleared });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
   }
 });
 
