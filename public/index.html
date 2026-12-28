@@ -3,12 +3,12 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>PS5JavaBridge — PlayStation 5 to Minecraft Java Gateway</title>
+  <title>PS5JavaBridge — Play Java Minecraft on PS5</title>
   <link rel="stylesheet" href="/styles.css" />
 </head>
 <body>
   <div class="app-shell">
-    <!-- Sidebar -->
+    <!-- Simple Sidebar -->
     <aside class="sidebar">
       <div class="brand">
         <div class="brand-logo" aria-hidden="true">
@@ -26,48 +26,36 @@
         </div>
         <div>
           <div class="brand-title">PS5JavaBridge</div>
-          <div class="brand-sub">GeyserMC Crossplay Suite</div>
+          <div class="brand-sub">PS5 → Java Crossplay</div>
         </div>
       </div>
 
-      <nav class="nav-list" id="navList">
-        <button class="nav-item active" data-view="dashboard">
-          <span class="nav-icon">⚡</span>
-          <span>Bridge Control</span>
-        </button>
-        <button class="nav-item" data-view="profiles">
-          <span class="nav-icon">🖥️</span>
-          <span>Java Servers</span>
-        </button>
-        <button class="nav-item" data-view="relay">
-          <span class="nav-icon">📡</span>
-          <span>PS5 LAN Relay</span>
+      <nav class="nav-list">
+        <button class="nav-item active" data-view="play">
+          <span class="nav-icon">🎮</span>
+          <span>Play</span>
         </button>
         <button class="nav-item" data-view="guide">
-          <span class="nav-icon">🎮</span>
-          <span>PS5 &amp; DNS Setup</span>
+          <span class="nav-icon">📡</span>
+          <span>PS5 Setup &amp; Relay</span>
         </button>
-        <button class="nav-item" data-view="console">
-          <span class="nav-icon">⌨️</span>
-          <span>Console &amp; Ping</span>
-        </button>
-        <button class="nav-item" data-view="runtime">
+        <button class="nav-item" data-view="updates">
           <span class="nav-icon">🔄</span>
-          <span>Updates &amp; Runtime</span>
+          <span>Updates &amp; Status</span>
           <span class="nav-badge hidden" id="navUpdateBadge">NEW</span>
         </button>
       </nav>
 
       <div class="sidebar-footer">
         <div class="lan-chip">
-          <span class="chip-label">THIS PC LAN IP</span>
+          <span class="chip-label">YOUR PC IP (SAME WI-FI AS PS5)</span>
           <div class="chip-row">
             <code id="sidebarLanIp">Detecting...</code>
-            <button class="icon-btn" id="copySidebarIpBtn" title="Copy LAN IP">📋</button>
+            <button class="icon-btn" id="copySidebarIpBtn" title="Copy IP">📋</button>
           </div>
         </div>
         <a class="version-chip" id="sidebarRepoLink" href="https://github.com/MEZTKING/PS5JavaBridge" target="_blank" rel="noopener">
-          <span id="sidebarAppVersion">v1.0.0</span>
+          <span id="sidebarAppVersion">v1.0.1</span>
           <span class="muted">GitHub ↗</span>
         </a>
         <div class="ws-indicator">
@@ -79,37 +67,19 @@
 
     <!-- Main Content -->
     <main class="main-area">
-      <!-- Top Header -->
-      <header class="topbar">
-        <div>
-          <h1 id="pageTitle">Bridge Control</h1>
-          <p id="pageSubtitle">Translate PlayStation 5 Bedrock traffic to Java Edition via GeyserMC</p>
-        </div>
-        <div class="topbar-actions">
-          <div class="status-pill stopped" id="globalStatusPill">
-            <span class="pulse-dot"></span>
-            <span id="globalStatusText">Bridge Stopped</span>
-          </div>
-          <button class="btn btn-primary" id="topToggleBtn">Start Bridge</button>
-        </div>
-      </header>
-
-      <!-- Update Available Banner -->
+      <!-- Top Update Available Banner -->
       <div class="update-banner hidden" id="appUpdateBanner">
         <div class="update-banner-text">
-          <span class="tag green">UPDATE AVAILABLE</span>
-          <strong id="appUpdateBannerTitle">A new version of PS5JavaBridge is available on GitHub!</strong>
+          <span class="tag green">UPDATE READY</span>
+          <strong id="appUpdateBannerTitle">A new version of PS5JavaBridge is available!</strong>
         </div>
-        <div class="card-actions">
-          <button class="btn btn-ghost btn-sm" data-goto="runtime">View Notes</button>
-          <button class="btn btn-primary btn-sm" id="bannerInstallUpdateBtn">Install &amp; Restart</button>
-        </div>
+        <button class="btn btn-primary btn-sm" id="bannerInstallUpdateBtn">Update &amp; Restart</button>
       </div>
 
-      <!-- Download Progress Banner -->
+      <!-- Download / Setup Progress Banner -->
       <div class="progress-banner hidden" id="downloadBanner">
         <div class="progress-meta">
-          <span id="downloadBannerText">Downloading...</span>
+          <span id="downloadBannerText">Setting up...</span>
           <span id="downloadBannerPct">0%</span>
         </div>
         <div class="progress-track">
@@ -117,323 +87,166 @@
         </div>
       </div>
 
-      <!-- VIEW 1: BRIDGE CONTROL -->
-      <section class="view active" id="view-dashboard">
-        <!-- Live Pipeline Visualization -->
-        <div class="card pipeline-card">
-          <div class="card-header">
-            <h2>Live Crossplay Pipeline</h2>
-            <div class="card-actions">
-              <select id="quickProfileSelect" class="select-compact" aria-label="Select Java Server Profile"></select>
-              <button class="btn btn-ghost btn-sm" id="testLanProbeBtn">Test PS5 Discovery</button>
-              <button class="btn btn-ghost btn-sm" id="testJavaProbeBtn">Ping Java Target</button>
+      <!-- VIEW 1: PLAY (Main Friend-Friendly Screen) -->
+      <section class="view active" id="view-play">
+        <!-- Hero Connect Card -->
+        <div class="card hero-card">
+          <div class="hero-top">
+            <div>
+              <div class="status-pill stopped" id="globalStatusPill">
+                <span class="pulse-dot"></span>
+                <span id="globalStatusText">Ready to Connect</span>
+              </div>
+              <h1 class="hero-title" id="heroServerTitle">Select a Java Server</h1>
+              <p class="muted" id="heroServerSubtitle">Pick a server below and press Start Bridge — your PS5 will see it automatically in LAN Games.</p>
+            </div>
+            <div class="hero-cta">
+              <button class="btn btn-primary btn-lg" id="mainToggleBtn">Start Bridge</button>
             </div>
           </div>
 
+          <!-- Simple 3-Node Connection Flow -->
           <div class="pipeline-grid">
             <div class="pipe-node" id="nodePs5">
-              <div class="pipe-badge ps5">PS5 BEDROCK</div>
-              <div class="pipe-title">PlayStation 5</div>
-              <div class="pipe-meta" id="pipePs5Meta">Friends → LAN Games</div>
-              <div class="pipe-sub" id="pipePs5Sub">UDP Broadcast :19132</div>
+              <div class="pipe-badge ps5">STEP 1</div>
+              <div class="pipe-title">Your PS5</div>
+              <div class="pipe-meta" id="pipePs5Meta">Play → Friends → LAN Games</div>
             </div>
 
             <div class="pipe-link" id="linkLeft">
               <div class="pipe-line"></div>
-              <span class="pipe-tag" id="linkLeftTag">RakNet UDP</span>
+              <span class="pipe-tag">Local Wi-Fi</span>
             </div>
 
             <div class="pipe-node center-node" id="nodeGeyser">
-              <div class="pipe-badge geyser">GATEWAY</div>
-              <div class="pipe-title">GeyserMC Standalone</div>
+              <div class="pipe-badge geyser">STEP 2</div>
+              <div class="pipe-title">PS5JavaBridge</div>
               <div class="pipe-meta" id="pipeGeyserMeta">Stopped</div>
-              <div class="pipe-sub" id="pipeGeyserSub">0.0.0.0:19132</div>
             </div>
 
             <div class="pipe-link" id="linkRight">
               <div class="pipe-line"></div>
-              <span class="pipe-tag" id="linkRightTag">Java TCP</span>
+              <span class="pipe-tag">GeyserMC</span>
             </div>
 
             <div class="pipe-node" id="nodeJava">
-              <div class="pipe-badge java">JAVA EDITION</div>
+              <div class="pipe-badge java">STEP 3</div>
               <div class="pipe-title" id="pipeJavaTitle">Java Server</div>
-              <div class="pipe-meta" id="pipeJavaMeta">Not tested yet</div>
-              <div class="pipe-sub" id="pipeJavaSub">127.0.0.1:25565</div>
+              <div class="pipe-meta" id="pipeJavaMeta">127.0.0.1:25565</div>
             </div>
           </div>
-        </div>
 
-        <!-- 2-Column Overview Grid -->
-        <div class="two-col">
-          <!-- PS5 Readiness Checklist -->
-          <div class="card">
-            <div class="card-header">
-              <h2>PS5 Readiness Checklist</h2>
-              <button class="btn btn-ghost btn-sm" id="refreshChecksBtn">Re-check</button>
-            </div>
-            <ul class="checklist" id="readinessChecklist">
-              <li class="check-item"><span class="check-badge warn">...</span> Checking environment...</li>
-            </ul>
-            <div class="quick-fix-row" id="quickInstallRow"></div>
-          </div>
-
-          <!-- Connected Players & Active Stats -->
-          <div class="card">
-            <div class="card-header">
-              <h2>Connected Bedrock Players</h2>
-              <span class="pill-count" id="playerCountBadge">0 Online</span>
-            </div>
-            <div class="stats-row">
-              <div class="stat-box">
-                <div class="stat-label">Auth Mode</div>
-                <div class="stat-val" id="statAuthMode">online</div>
-              </div>
-              <div class="stat-box">
-                <div class="stat-label">Bedrock Port</div>
-                <div class="stat-val" id="statBedrockPort">19132</div>
-              </div>
-              <div class="stat-box">
-                <div class="stat-label">Uptime</div>
-                <div class="stat-val" id="statUptime">--:--</div>
-              </div>
-            </div>
-            <div class="players-list" id="playersList">
-              <div class="empty-state">
-                No PS5 / Bedrock players connected yet. Start the bridge and open <strong>Play → Friends → LAN Games</strong> on your PS5.
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <!-- Mini Live Log Preview -->
-        <div class="card">
-          <div class="card-header">
-            <h2>Recent Gateway Activity</h2>
-            <div class="card-actions">
-              <button class="btn btn-ghost btn-sm" id="quickReloadBtn">Reload Geyser</button>
-              <button class="btn btn-ghost btn-sm" data-goto="console">Open Full Console →</button>
-            </div>
-          </div>
-          <div class="console-box mini" id="miniConsole"></div>
-        </div>
-      </section>
-
-      <!-- VIEW 2: JAVA SERVER PROFILES -->
-      <section class="view" id="view-profiles">
-        <div class="toolbar">
-          <div>
-            <h2>Java Edition Server Profiles</h2>
-            <p class="muted">Save multiple Java servers and switch which one your PS5 connects to.</p>
-          </div>
-          <button class="btn btn-primary" id="newProfileBtn">+ Add Java Server</button>
-        </div>
-
-        <div class="profiles-grid" id="profilesGrid"></div>
-
-        <!-- Profile Editor Panel -->
-        <div class="card hidden" id="profileEditorCard">
-          <div class="card-header">
-            <h2 id="editorTitle">Edit Java Server Profile</h2>
-            <button class="btn btn-ghost btn-sm" id="cancelProfileEditBtn">Cancel</button>
-          </div>
-          <form id="profileForm" class="form-grid">
-            <input type="hidden" id="profId" />
-            <div class="field">
-              <label for="profName">Profile Name</label>
-              <input id="profName" type="text" required placeholder="e.g. Friends Paper SMP" />
-            </div>
-            <div class="field">
-              <label for="profAuthType">Authentication Mode</label>
-              <select id="profAuthType">
-                <option value="online">online — Requires Microsoft Java Account (works on any public server)</option>
-                <option value="floodgate">floodgate — No Java Account Needed (requires Floodgate on Java server + key.pem)</option>
-                <option value="offline">offline — Cracked / offline-mode=true LAN servers only</option>
-              </select>
-            </div>
-            <div class="field">
-              <label for="profJavaHost">Target Java Server IP / Domain</label>
-              <input id="profJavaHost" type="text" required placeholder="127.0.0.1 or play.example.com" />
-            </div>
-            <div class="field">
-              <label for="profJavaPort">Target Java Port (TCP)</label>
-              <input id="profJavaPort" type="number" min="1" max="65535" value="25565" required />
-            </div>
-            <div class="field">
-              <label for="profMotd1">PS5 LAN Display Name (MOTD Line 1)</label>
-              <input id="profMotd1" type="text" value="PS5 Java Bridge" />
-            </div>
-            <div class="field">
-              <label for="profMotd2">PS5 LAN Subtitle (MOTD Line 2)</label>
-              <input id="profMotd2" type="text" value="Crossplay Powered by GeyserMC" />
-            </div>
-            <div class="field">
-              <label for="profBedrockPort">Local Bedrock UDP Port (Keep 19132 for PS5 LAN)</label>
-              <input id="profBedrockPort" type="number" min="1024" max="65535" value="19132" />
-            </div>
-            <div class="field">
-              <label for="profMaxPlayers">Max Players Displayed</label>
-              <input id="profMaxPlayers" type="number" min="1" max="1000" value="20" />
-            </div>
-            <div class="field">
-              <label for="profCooldown">Java Combat Cooldown Indicator</label>
-              <select id="profCooldown">
-                <option value="crosshair">Crosshair Indicator</option>
-                <option value="hotbar">Hotbar Indicator</option>
-                <option value="disabled">Disabled</option>
-              </select>
-            </div>
-            <div class="field checkbox-field">
-              <label>
-                <input id="profNether" type="checkbox" />
-                Allow Building Above Bedrock Nether Roof (Y &gt; 128)
-              </label>
-            </div>
-            <div class="field full">
-              <label for="profNotes">Notes</label>
-              <input id="profNotes" type="text" placeholder="Optional notes about this server..." />
-            </div>
-            <div class="form-actions full">
-              <button type="button" class="btn btn-ghost" id="testProfileJavaBtn">Test Java Connection</button>
-              <button type="submit" class="btn btn-primary">Save Profile</button>
-            </div>
-          </form>
-        </div>
-
-        <!-- Floodgate Key Upload Card -->
-        <div class="card">
-          <div class="card-header">
-            <h2>Floodgate Key (<code>key.pem</code>) — For No-Java-Account Crossplay</h2>
-            <span class="status-tag" id="floodgateKeyBadge">Not Uploaded</span>
-          </div>
-          <p class="muted">
-            If your Java server runs <strong>Floodgate</strong> so PS5 players don't need to buy Minecraft Java Edition,
-            paste the contents of <code>plugins/floodgate/key.pem</code> from your Java server below.
-          </p>
-          <div class="floodgate-row">
-            <textarea id="floodgatePemInput" rows="3" placeholder="Paste key.pem contents here (base64 / PEM text)..."></textarea>
-            <button class="btn btn-secondary" id="saveFloodgateKeyBtn">Save key.pem</button>
-          </div>
-        </div>
-      </section>
-
-      <!-- VIEW 3: PS5 LAN RELAY (PHANTOM MODE) -->
-      <section class="view" id="view-relay">
-        <div class="card">
-          <div class="card-header">
+          <!-- Quick 1-click warning if Java 21 is missing -->
+          <div class="alert-box hidden" id="javaMissingAlert">
             <div>
-              <h2>PS5 LAN Relay (Phantom Mode)</h2>
-              <p class="muted">
-                Already have a friend's Java server with GeyserMC installed remotely? Broadcast ANY remote Geyser/Bedrock
-                server onto your PS5's <strong>Friends → LAN Games</strong> list without running Java locally or changing PS5 DNS.
-              </p>
+              <strong>One-time setup needed:</strong> Java 21 is needed to run the crossplay bridge.
             </div>
-            <div class="status-pill stopped" id="relayStatusPill">
-              <span class="pulse-dot"></span>
-              <span id="relayStatusText">Relay Stopped</span>
-            </div>
-          </div>
-
-          <form id="relayForm" class="form-grid">
-            <div class="field">
-              <label for="relayRemoteHost">Remote GeyserMC / Bedrock Server IP or Domain</label>
-              <input id="relayRemoteHost" type="text" placeholder="play.example.com" required />
-            </div>
-            <div class="field">
-              <label for="relayRemotePort">Remote Bedrock UDP Port</label>
-              <input id="relayRemotePort" type="number" value="19132" min="1" max="65535" required />
-            </div>
-            <div class="field">
-              <label for="relayLocalPort">Local PS5 Discovery Port (UDP)</label>
-              <input id="relayLocalPort" type="number" value="19132" min="1024" max="65535" required />
-            </div>
-            <div class="field checkbox-field">
-              <label>
-                <input id="relayOverrideMotd" type="checkbox" />
-                Override LAN World Name Shown on PS5
-              </label>
-            </div>
-            <div class="field">
-              <label for="relayMotd1">Custom PS5 World Title</label>
-              <input id="relayMotd1" type="text" value="PS5 LAN Relay" />
-            </div>
-            <div class="field">
-              <label for="relayMotd2">Custom PS5 Subtitle</label>
-              <input id="relayMotd2" type="text" value="Remote Geyser Server" />
-            </div>
-            <div class="form-actions full">
-              <button type="button" class="btn btn-ghost" id="testRemoteBedrockBtn">Ping Remote Geyser</button>
-              <button type="button" class="btn btn-danger hidden" id="stopRelayBtn">Stop LAN Relay</button>
-              <button type="submit" class="btn btn-primary" id="startRelayBtn">Start PS5 LAN Relay</button>
-            </div>
-          </form>
-        </div>
-
-        <div class="card">
-          <div class="card-header">
-            <h2>Live Relay Telemetry</h2>
-            <span class="pill-count" id="relayClientCount">0 Active PS5 Sessions</span>
-          </div>
-          <div class="stats-row four">
-            <div class="stat-box">
-              <div class="stat-label">PS5 LAN Pings Seen</div>
-              <div class="stat-val" id="relayStatPings">0</div>
-            </div>
-            <div class="stat-box">
-              <div class="stat-label">Packets → Remote</div>
-              <div class="stat-val" id="relayStatOut">0</div>
-            </div>
-            <div class="stat-box">
-              <div class="stat-label">Packets → PS5</div>
-              <div class="stat-val" id="relayStatIn">0</div>
-            </div>
-            <div class="stat-box">
-              <div class="stat-label">Data Relayed</div>
-              <div class="stat-val" id="relayStatBytes">0 KB</div>
-            </div>
-          </div>
-          <div id="relayClientsList" class="players-list">
-            <div class="empty-state">Start the LAN Relay to see PS5 consoles discovering and connecting through this PC.</div>
+            <button class="btn btn-secondary btn-sm" id="heroInstallJavaBtn">Install Java 21 Automatically</button>
           </div>
         </div>
-      </section>
 
-      <!-- VIEW 4: PS5 & DNS SETUP GUIDE -->
-      <section class="view" id="view-guide">
-        <div class="guide-grid">
-          <div class="card guide-card featured">
-            <div class="guide-badge">RECOMMENDED • ZERO PS5 SETTINGS</div>
-            <h2>Method 1: Automatic LAN Games (Same Wi-Fi / Router)</h2>
-            <p class="muted">Works with both Local GeyserMC Bridge and PS5 LAN Relay — no DNS changes needed on your PlayStation 5.</p>
-            <ol class="steps-list">
-              <li>Make sure your <strong>PS5</strong> and <strong>this PC</strong> (<code class="lan-ip-inline">...</code>) are connected to the same Wi-Fi network or router.</li>
-              <li>Ensure <strong>Windows Firewall</strong> allows inbound UDP port <code>19132</code> (use the 1-click command below).</li>
-              <li>Click <strong>Start Bridge</strong> in the Bridge Control tab.</li>
-              <li>On your PS5, launch <strong>Minecraft</strong> → press <strong>Play</strong> → open the <strong>Friends</strong> tab.</li>
-              <li>Under <strong>LAN Games</strong>, select your Java server (<strong id="guideMotdName">PS5 Java Bridge</strong>) and join!</li>
-              <li>If using <code>online</code> auth, sign in once with your Microsoft Java account when prompted in-game.</li>
+        <!-- Two Column: Saved Servers + How to Join -->
+        <div class="two-col">
+          <!-- Saved Java Servers -->
+          <div class="card">
+            <div class="card-header">
+              <h2>Java Servers</h2>
+              <button class="btn btn-ghost btn-sm" id="addServerBtn">+ Add Server</button>
+            </div>
+            <div class="server-list" id="serverList"></div>
+
+            <!-- Inline Simple Add/Edit Server Form -->
+            <form id="serverForm" class="simple-form hidden">
+              <input type="hidden" id="srvId" />
+              <div class="field">
+                <label for="srvName">Server Name</label>
+                <input id="srvName" type="text" required placeholder="e.g. Friends SMP" />
+              </div>
+              <div class="form-row">
+                <div class="field">
+                  <label for="srvHost">Java Server IP / Address</label>
+                  <input id="srvHost" type="text" required placeholder="play.example.com" />
+                </div>
+                <div class="field port-col">
+                  <label for="srvPort">Port</label>
+                  <input id="srvPort" type="number" value="25565" min="1" max="65535" required />
+                </div>
+              </div>
+              <div class="field">
+                <label for="srvAuth">Login Type</label>
+                <select id="srvAuth">
+                  <option value="online">Microsoft / Java Account (Standard Java servers)</option>
+                  <option value="offline">No Login / Offline LAN Server</option>
+                </select>
+              </div>
+              <div class="form-actions">
+                <button type="button" class="btn btn-ghost btn-sm" id="cancelServerFormBtn">Cancel</button>
+                <button type="submit" class="btn btn-primary btn-sm">Save Server</button>
+              </div>
+            </form>
+          </div>
+
+          <!-- How to Join on PS5 + Players -->
+          <div class="card">
+            <div class="card-header">
+              <h2>How to Join on PS5</h2>
+              <button class="btn btn-ghost btn-sm" id="testConnectionBtn">Check Server</button>
+            </div>
+            <ol class="steps-list compact">
+              <li>Make sure your <strong>PS5</strong> and <strong>this PC</strong> are on the same Wi-Fi / router.</li>
+              <li>Click <strong>Start Bridge</strong> above and wait until it turns green (<strong>Bridge Live</strong>).</li>
+              <li>On PS5, open <strong>Minecraft → Play → Friends</strong>.</li>
+              <li>Click your server under <strong>LAN Games</strong> to join!</li>
             </ol>
 
+            <div class="players-section">
+              <div class="section-mini-header">
+                <span>Connected Players</span>
+                <span class="pill-count" id="playerCountBadge">0 Online</span>
+              </div>
+              <div id="playersList" class="players-list">
+                <div class="empty-state">Waiting for you to join from your PS5...</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- VIEW 2: PS5 SETUP HELP & REMOTE RELAY -->
+      <section class="view" id="view-guide">
+        <div class="two-col">
+          <!-- Firewall Fix -->
+          <div class="card">
+            <div class="guide-badge">TROUBLESHOOTING • LAN GAMES</div>
+            <h2>PS5 Can't See the Server in LAN Games?</h2>
+            <p class="muted">
+              Windows Firewall sometimes blocks local game discovery. Run this one-line command in
+              <strong>PowerShell (Run as Administrator)</strong> once to allow your PS5 through:
+            </p>
             <div class="code-box">
               <div class="code-header">
-                <span>Windows Firewall Rule (Run PowerShell as Administrator)</span>
-                <button class="btn btn-ghost btn-xs" id="copyFwCmdBtn">Copy Command</button>
+                <span id="fwStatusLabel">Windows Firewall Command</span>
+                <button class="btn btn-ghost btn-xs" id="copyFwCmdBtn">Copy</button>
               </div>
-              <pre id="firewallCmdBox">Loading command...</pre>
+              <pre id="firewallCmdBox">Loading...</pre>
+            </div>
+            <div style="margin-top:12px;">
+              <button class="btn btn-ghost btn-sm" id="testPs5DiscoveryBtn">Test Local PS5 Discovery</button>
             </div>
           </div>
 
-          <div class="card guide-card">
-            <div class="guide-badge alt">ALTERNATIVE • WORKS REMOTELY</div>
-            <h2>Method 2: PS5 Custom DNS (BedrockConnect)</h2>
-            <p class="muted">Use this if your PS5 is on a different network/VLAN or if you want to connect directly to a public GeyserMC server without a PC running nearby.</p>
-            <ol class="steps-list">
-              <li>On PS5, go to <strong>Settings → Network → Settings → Set Up Internet Connection</strong>.</li>
-              <li>Press the <strong>Options</strong> button on your active Wi-Fi/LAN → select <strong>Advanced Settings</strong>.</li>
-              <li>Set <strong>DNS Settings</strong> to <strong>Manual</strong>:
+          <!-- Custom DNS Backup Method -->
+          <div class="card">
+            <div class="guide-badge alt">BACKUP METHOD • CUSTOM DNS</div>
+            <h2>PS5 Custom DNS (BedrockConnect)</h2>
+            <p class="muted">If your PS5 is on a different network or still doesn't show LAN Games:</p>
+            <ol class="steps-list compact">
+              <li>PS5 <strong>Settings → Network → Settings → Set Up Internet Connection</strong>.</li>
+              <li>Press <strong>Options</strong> on your network → <strong>Advanced Settings → DNS Settings → Manual</strong>.</li>
+              <li>Enter these DNS numbers:
                 <div class="dns-cards">
                   <div class="dns-chip">
-                    <span>Primary DNS (BedrockConnect)</span>
+                    <span>Primary DNS</span>
                     <div>
                       <code>104.238.130.180</code>
                       <button class="icon-btn copy-val" data-copy="104.238.130.180">📋</button>
@@ -448,175 +261,93 @@
                   </div>
                 </div>
               </li>
-              <li>Open Minecraft on PS5 → <strong>Play → Servers</strong> → join any Featured Server (e.g., The Hive or CubeCraft).</li>
-              <li>The BedrockConnect server-list menu will appear → choose <strong>Connect to a Server</strong> and enter your GeyserMC IP (<code class="lan-ip-inline">...</code> or public IP) and port <code>19132</code>.</li>
+              <li>In Minecraft go to <strong>Play → Servers</strong>, join any Featured Server, and enter IP <code class="lan-ip-inline">...</code> (port <code>19132</code>).</li>
             </ol>
-          </div>
-
-          <div class="card guide-card full-span">
-            <div class="guide-badge green">FOR SERVER OWNERS • NO JAVA ACCOUNT NEEDED</div>
-            <h2>Method 3: Play Without Buying Java Edition (Floodgate Setup)</h2>
-            <p class="muted">
-              By default (<code>auth-type: online</code>), GeyserMC asks PS5 players to log into a Minecraft: Java Edition account.
-              If you host the Java server (Paper, Spigot, Purpur, Velocity, Fabric, or NeoForge), installing <strong>Floodgate</strong> lets PS5 friends join with just their PlayStation / Xbox account!
-            </p>
-            <ol class="steps-list">
-              <li>Download the matching <strong>Floodgate</strong> plugin below and drop it into your Java server's <code>plugins/</code> (or <code>mods/</code>) folder.</li>
-              <li>Restart your Java server — it will generate <code>plugins/floodgate/key.pem</code>.</li>
-              <li>Open the <strong>Java Servers</strong> tab in this app, paste <code>key.pem</code> into the Floodgate Key box, and set the profile's Auth Mode to <code>floodgate</code>.</li>
-              <li>Restart the Bridge — PS5 players join immediately with a <code>.</code> username prefix and zero Java login!</li>
-            </ol>
-            <div class="floodgate-links" id="floodgateDownloadLinks">
-              <span class="muted">Loading latest Floodgate download links from GeyserMC API...</span>
-            </div>
           </div>
         </div>
-      </section>
 
-      <!-- VIEW 5: CONSOLE & DIAGNOSTICS -->
-      <section class="view" id="view-console">
+        <!-- Simple Remote Geyser Relay -->
         <div class="card">
           <div class="card-header">
-            <h2>Live Gateway Console</h2>
-            <div class="card-actions">
-              <input id="logSearchInput" type="search" class="input-compact" placeholder="Filter logs..." />
-              <button class="btn btn-ghost btn-sm" id="openYamlBtn">Edit config.yml</button>
-              <button class="btn btn-ghost btn-sm" id="clearLogsBtn">Clear</button>
+            <div>
+              <h2>Join a Server That Already Has GeyserMC (LAN Relay)</h2>
+              <p class="muted">
+                If a Java server already supports Bedrock players remotely, enter its Bedrock IP &amp; port below to make it show up directly in your PS5's <strong>LAN Games</strong> tab.
+              </p>
+            </div>
+            <div class="status-pill stopped" id="relayStatusPill">
+              <span class="pulse-dot"></span>
+              <span id="relayStatusText">Relay Off</span>
             </div>
           </div>
-
-          <div class="console-box full" id="fullConsole"></div>
-
-          <form id="cmdForm" class="cmd-bar">
-            <input id="cmdInput" type="text" placeholder="Type a Geyser command (e.g. geyser list, geyser version, geyser reload)..." />
-            <button type="submit" class="btn btn-primary btn-sm">Send</button>
+          <form id="relayForm" class="inline-relay-form">
+            <input id="relayRemoteHost" type="text" placeholder="Remote Geyser/Bedrock IP (e.g. play.example.com)" required />
+            <input id="relayRemotePort" type="number" value="19132" min="1" max="65535" class="port-input" required />
+            <button type="submit" class="btn btn-primary btn-sm" id="startRelayBtn">Start LAN Relay</button>
+            <button type="button" class="btn btn-danger btn-sm hidden" id="stopRelayBtn">Stop Relay</button>
           </form>
-          <div class="cmd-chips">
-            <button class="chip-btn" data-cmd="geyser list">geyser list</button>
-            <button class="chip-btn" data-cmd="geyser version">geyser version</button>
-            <button class="chip-btn" data-cmd="geyser reload">geyser reload</button>
-            <button class="chip-btn" data-cmd="geyser dump">geyser dump</button>
-          </div>
-        </div>
-
-        <!-- Network Ping Diagnostics -->
-        <div class="two-col">
-          <div class="card">
-            <h2>Java Edition Server Ping (TCP SLP)</h2>
-            <p class="muted">Verify any Java Edition server is online and reachable before bridging.</p>
-            <form id="diagJavaForm" class="inline-form">
-              <input id="diagJavaHost" type="text" placeholder="127.0.0.1 or mc.hypixel.net" value="127.0.0.1" required />
-              <input id="diagJavaPort" type="number" value="25565" class="port-input" />
-              <button type="submit" class="btn btn-secondary btn-sm">Ping Java</button>
-            </form>
-            <pre class="diag-output" id="diagJavaOut">Click "Ping Java" to test a Java server...</pre>
-          </div>
-
-          <div class="card">
-            <h2>Bedrock / PS5 RakNet Ping (UDP 19132)</h2>
-            <p class="muted">Simulate a PS5 LAN discovery packet to verify GeyserMC responds properly.</p>
-            <form id="diagBedrockForm" class="inline-form">
-              <input id="diagBedrockHost" type="text" placeholder="127.0.0.1 or LAN IP" value="127.0.0.1" required />
-              <input id="diagBedrockPort" type="number" value="19132" class="port-input" />
-              <button type="submit" class="btn btn-secondary btn-sm">Ping Bedrock</button>
-            </form>
-            <pre class="diag-output" id="diagBedrockOut">Click "Ping Bedrock" to test UDP discovery...</pre>
-          </div>
         </div>
       </section>
 
-      <!-- VIEW 6: UPDATES & RUNTIME -->
-      <section class="view" id="view-runtime">
-        <!-- In-App GitHub Updater Card -->
+      <!-- VIEW 3: UPDATES & STATUS -->
+      <section class="view" id="view-updates">
+        <!-- Simple GitHub App Updater -->
         <div class="card updater-card">
           <div class="card-header">
             <div>
-              <h2>PS5JavaBridge In-App Updater (GitHub)</h2>
+              <h2>App Updates</h2>
               <p class="muted">
-                Connected to public repo
-                <a id="updaterRepoAnchor" href="https://github.com/MEZTKING/PS5JavaBridge" target="_blank" rel="noopener" class="inline-link">MEZTKING/PS5JavaBridge</a>
-                — updates preserve your saved profiles, Floodgate keys, and Geyser runtime.
+                Automatically checks <a id="updaterRepoAnchor" href="https://github.com/MEZTKING/PS5JavaBridge" target="_blank" rel="noopener" class="inline-link">MEZTKING/PS5JavaBridge</a> on GitHub. Your saved servers are always kept safe.
               </p>
             </div>
             <span class="status-tag" id="appUpdaterBadge">Checking...</span>
           </div>
 
-          <div class="updater-grid">
+          <div class="stats-row">
             <div class="stat-box">
-              <div class="stat-label">Installed Version</div>
-              <div class="stat-val" id="updCurrentVersion">v1.0.0</div>
+              <div class="stat-label">Your Version</div>
+              <div class="stat-val" id="updCurrentVersion">v1.0.1</div>
             </div>
             <div class="stat-box">
-              <div class="stat-label">Latest on GitHub</div>
+              <div class="stat-label">Latest Version</div>
               <div class="stat-val" id="updLatestVersion">Checking...</div>
             </div>
             <div class="stat-box">
-              <div class="stat-label">Local Commit</div>
-              <div class="stat-val" id="updLocalSha">—</div>
-            </div>
-            <div class="stat-box">
-              <div class="stat-label">Update Channel</div>
-              <select id="updChannelSelect" class="select-compact" style="width:100%; margin-top:4px;">
-                <option value="releases">Stable Releases (Tags)</option>
-                <option value="main">Latest main Commits</option>
-              </select>
+              <div class="stat-label">Status</div>
+              <div class="stat-val" id="updStatusShort" style="font-size:13.5px;">Checking...</div>
             </div>
           </div>
 
-          <div class="changelog-box" id="appUpdateNotes">Checking GitHub for the latest release and commits...</div>
+          <div class="changelog-box" id="appUpdateNotes">Checking GitHub for updates...</div>
 
           <div class="card-footer-actions">
-            <button class="btn btn-primary" id="installAppUpdateBtn" disabled>Install Update &amp; Restart</button>
-            <button class="btn btn-ghost" id="checkAppUpdateBtn">Check GitHub Now</button>
-            <button class="btn btn-ghost" id="forceSyncAppBtn">Force Re-Sync from GitHub</button>
-            <button class="btn btn-ghost" id="restartAppBtn">Restart App</button>
+            <button class="btn btn-primary" id="installAppUpdateBtn" disabled>Up to Date</button>
+            <button class="btn btn-ghost" id="checkAppUpdateBtn">Check for Updates</button>
           </div>
         </div>
 
-        <div class="two-col">
-          <div class="card">
-            <div class="card-header">
-              <h2>GeyserMC Standalone Engine</h2>
-              <span class="status-tag" id="geyserInstallTag">Checking...</span>
-            </div>
-            <div class="runtime-meta" id="geyserMetaInfo">Loading GeyserMC version info...</div>
-            <div class="changelog-box" id="geyserChangelog"></div>
-            <div class="card-footer-actions">
-              <button class="btn btn-primary" id="downloadGeyserBtn">Download Latest GeyserMC</button>
-              <button class="btn btn-ghost" id="checkGeyserUpdateBtn">Check for Updates</button>
-            </div>
+        <!-- Simple Engine Health Card -->
+        <div class="card">
+          <div class="card-header">
+            <h2>Crossplay Engine Status</h2>
+            <button class="btn btn-ghost btn-sm" id="updateGeyserBtn">Update GeyserMC</button>
           </div>
-
-          <div class="card">
-            <div class="card-header">
-              <h2>Java Runtime (Requires Java 21+)</h2>
-              <button class="btn btn-ghost btn-sm" id="rescanJavaBtn">Rescan PC</button>
-            </div>
-            <p class="muted">
-              Modern GeyserMC Standalone requires <strong>Java 21 or newer</strong>. We automatically detect installed JDKs on your machine — even if your default PATH is older.
-            </p>
-            <div id="javaList" class="java-list">Scanning installed Java runtimes...</div>
-            <div class="card-footer-actions">
-              <button class="btn btn-secondary" id="downloadPortableJavaBtn">Download Portable Java 21 JRE</button>
-            </div>
-          </div>
+          <ul class="checklist" id="engineChecklist">
+            <li class="check-item"><span class="check-badge warn">...</span> Checking status...</li>
+          </ul>
+          <div class="quick-fix-row" id="engineFixRow"></div>
         </div>
+
+        <!-- Collapsible Activity Log (for troubleshooting only) -->
+        <details class="card log-details">
+          <summary class="log-summary">
+            <span>Troubleshooting Activity Log</span>
+            <span class="muted">Click to expand</span>
+          </summary>
+          <div class="console-box mini" id="activityConsole" style="margin-top:12px;"></div>
+        </details>
       </section>
     </main>
-  </div>
-
-  <!-- Raw config.yml Modal -->
-  <div class="modal-backdrop hidden" id="yamlModal">
-    <div class="modal-box">
-      <div class="card-header">
-        <h2>Edit GeyserMC <code>config.yml</code></h2>
-        <button class="btn btn-ghost btn-sm" id="closeYamlModalBtn">Close</button>
-      </div>
-      <textarea id="yamlEditorTextarea" rows="18" spellcheck="false"></textarea>
-      <div class="form-actions">
-        <button class="btn btn-primary" id="saveYamlBtn">Save config.yml</button>
-      </div>
-    </div>
   </div>
 
   <!-- Toast Container -->

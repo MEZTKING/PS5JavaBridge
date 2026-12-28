@@ -183,12 +183,17 @@ app.post('/api/geyser/start', async (req, res) => {
       await lanRelay.stop();
     }
 
+    // Auto-download GeyserMC Standalone on first click so a friend never has to hunt for downloads
+    if (!geyser.getInstalledMeta().installed) {
+      await geyser.downloadGeyserStandalone();
+    }
+
     if (!cachedJavaInfo) await refreshJavaInfo();
     const chosenJava = resolveJavaForLaunch();
     if (!chosenJava || !chosenJava.compatible) {
       return res.status(400).json({
         error:
-          'Java 21 or newer is required to run GeyserMC Standalone. Open the Runtime tab to select Java 21+ or download Portable Java 21.',
+          'Java 21 is required to run the bridge. Open Updates & Settings and click "Install Java 21" (1-click automatic setup).',
       });
     }
 

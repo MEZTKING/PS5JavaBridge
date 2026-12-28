@@ -1,6 +1,6 @@
 {
   "name": "ps5-java-bridge",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Connect PlayStation 5 Minecraft Bedrock players to Minecraft Java Edition servers via GeyserMC Standalone, PS5 LAN Discovery/Relay, and DNS setup tools.",
   "main": "server/index.js",
   "repository": {
