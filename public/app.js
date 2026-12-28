@@ -216,6 +216,15 @@ function renderOverview() {
     $('stopRelayBtn').classList.add('hidden');
   }
 
+  // MCXboxBroadcast Friend-Session Status
+  const xb = geyser.installedMeta?.xboxBroadcast;
+  if (xb) {
+    $('xboxStatusBadge').textContent = xb.enabled ? 'Enabled' : 'Disabled';
+    $('xboxStatusBadge').className = `status-tag ${xb.enabled ? 'ok' : ''}`;
+    $('enableXboxBtn').classList.toggle('hidden', xb.enabled);
+    $('disableXboxBtn').classList.toggle('hidden', !xb.enabled);
+  }
+
   // Simple Engine Checklist in Updates tab
   const checks = [
     {
@@ -271,6 +280,11 @@ function renderOverview() {
 function renderAuthBanner(auth) {
   const banner = $('authCodeBanner');
   if (auth && auth.code) {
+    const isXbox = auth.kind === 'xbox-broadcast';
+    $('authCodeBadge').textContent = isXbox ? 'XBOX FRIEND BROADCAST' : 'MICROSOFT SIGN-IN';
+    $('authCodeHeading').textContent = isXbox
+      ? 'Sign in with your spare Xbox Friend account:'
+      : 'Finish signing in for your PS5:';
     $('authCodeValue').textContent = auth.code;
     $('openAuthUrlBtn').href = auth.url || 'https://www.microsoft.com/link';
     banner.classList.remove('hidden');
@@ -652,6 +666,8 @@ function connectWebSocket() {
               ? 'Installing Java 21'
               : p.target === 'app'
               ? 'Updating PS5JavaBridge'
+              : p.target === 'xbox'
+              ? 'Friend Broadcast Extension'
               : 'Setting up GeyserMC';
           $('downloadBannerText').textContent = p.detail ? `${label}: ${p.detail}` : `${label}...`;
           $('downloadBannerPct').textContent = `${p.percent || 0}%`;
@@ -819,6 +835,41 @@ function initEvents() {
       } else {
         toast('Bridge is not running yet — press Start Bridge on the Play tab first.', 'error');
       }
+    } catch (err) {
+      toast(err.message, 'error');
+    }
+  });
+
+  // MCXboxBroadcast Friend-Session buttons
+  $('enableXboxBtn').addEventListener('click', async () => {
+    try {
+      $('enableXboxBtn').disabled = true;
+      toast('Installing MCXboxBroadcast Friend Extension (~16 MB)...', 'info');
+      const res = await api('/api/xbox-broadcast/enable', { method: 'POST' });
+      await loadOverview();
+      toast(
+        res.restartNeeded
+          ? 'Friend Broadcast enabled! Stop and Start the Bridge to sign into your Xbox Friend account.'
+          : 'Friend Broadcast enabled! Press Start Bridge on the Play tab to link your Xbox Friend account.',
+        'success'
+      );
+    } catch (err) {
+      toast(err.message, 'error');
+    } finally {
+      $('enableXboxBtn').disabled = false;
+    }
+  });
+
+  $('disableXboxBtn').addEventListener('click', async () => {
+    try {
+      const res = await api('/api/xbox-broadcast/disable', { method: 'POST' });
+      await loadOverview();
+      toast(
+        res.restartNeeded
+          ? 'Friend Broadcast disabled (restart bridge to apply).'
+          : 'Friend Broadcast disabled.',
+        'info'
+      );
     } catch (err) {
       toast(err.message, 'error');
     }

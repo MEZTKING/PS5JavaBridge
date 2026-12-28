@@ -55,7 +55,7 @@
           </div>
         </div>
         <div class="version-chip" aria-label="App Version">
-          <span id="sidebarAppVersion">v1.0.3</span>
+          <span id="sidebarAppVersion">v1.1.0</span>
           <span class="muted">PS5 Bridge</span>
         </div>
         <div class="ws-indicator">
@@ -79,9 +79,9 @@
       <!-- Microsoft Device Login Auto-Popup Banner -->
       <div class="auth-banner hidden" id="authCodeBanner">
         <div class="auth-banner-left">
-          <span class="tag active-tag">MICROSOFT SIGN-IN</span>
+          <span class="tag active-tag" id="authCodeBadge">MICROSOFT SIGN-IN</span>
           <div>
-            <strong>Finish signing in for your PS5:</strong>
+            <strong id="authCodeHeading">Finish signing in for your PS5:</strong>
             <span class="muted">Enter code <code class="auth-code-big" id="authCodeValue">--------</code> at microsoft.com/link</span>
           </div>
         </div>
@@ -314,6 +314,25 @@
           </div>
         </div>
 
+        <!-- Friend-Session Broadcaster (MCXboxBroadcast — Join From Any Wi-Fi / Hotspot!) -->
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <div class="guide-badge" style="background:rgba(16,185,129,0.2);color:#6ee7b7;margin-bottom:6px;">PLAY FROM ANY NETWORK • FRIENDS TAB</div>
+              <h2>Joinable Friend Broadcast (MCXboxBroadcast)</h2>
+              <p class="muted">
+                Want your PS5 to see the server under <strong>Play → Friends → Joinable Friends</strong> even from a different Wi-Fi or mobile hotspot?
+                Enable this to install the official MCXboxBroadcast extension, sign into a spare free Microsoft/Xbox account when prompted, and add that account as a friend on PS5!
+              </p>
+            </div>
+            <span class="status-tag" id="xboxStatusBadge">Disabled</span>
+          </div>
+          <div class="card-footer-actions">
+            <button class="btn btn-primary btn-sm" id="enableXboxBtn">Enable Friend Broadcast</button>
+            <button class="btn btn-ghost btn-sm hidden" id="disableXboxBtn">Disable</button>
+          </div>
+        </div>
+
         <!-- Simple Remote Geyser Relay -->
         <div class="card">
           <div class="card-header">
@@ -354,7 +373,7 @@
           <div class="stats-row">
             <div class="stat-box">
               <div class="stat-label">Your Version</div>
-              <div class="stat-val" id="updCurrentVersion">v1.0.3</div>
+              <div class="stat-val" id="updCurrentVersion">v1.1.0</div>
             </div>
             <div class="stat-box">
               <div class="stat-label">Latest Version</div>

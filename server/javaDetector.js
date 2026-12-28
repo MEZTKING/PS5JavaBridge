@@ -1,8 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 const { execFile } = require('child_process');
-
-const PORTABLE_JAVA_DIR = path.join(__dirname, '..', 'runtime', 'java');
+const { PORTABLE_JAVA_DIR } = require('./paths');
 
 function parseJavaVersionOutput(output) {
   if (!output) return null;

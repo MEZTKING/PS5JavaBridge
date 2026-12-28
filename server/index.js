@@ -420,6 +420,29 @@ app.post('/api/geyser/dismiss-auth', (req, res) => {
   res.json({ ok: true });
 });
 
+// MCXboxBroadcast Friend-Session Extension endpoints
+app.get('/api/xbox-broadcast/status', (req, res) => {
+  res.json(geyser.getXboxBroadcastStatus());
+});
+
+app.post('/api/xbox-broadcast/enable', async (req, res) => {
+  try {
+    const status = await geyser.enableXboxBroadcast();
+    res.json({ ok: true, ...status });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/xbox-broadcast/disable', (req, res) => {
+  try {
+    const status = geyser.disableXboxBroadcast();
+    res.json({ ok: true, ...status });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
 // In-App GitHub Updater endpoints
 app.get('/api/updater/status', async (req, res) => {
   try {
@@ -451,7 +474,7 @@ app.post('/api/updater/apply', async (req, res) => {
       updater.scheduleSelfRestart(async () => {
         await Promise.allSettled([geyser.stop(), lanRelay.stop()]);
         server.close();
-      });
+      }, result.swapScript || null);
     }
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -466,22 +489,44 @@ app.post('/api/updater/restart', (req, res) => {
   });
 });
 
-// Graceful shutdown
-async function shutdown() {
-  console.log('\nShutting down PS5JavaBridge...');
+// Lifecycle helpers (supports both standalone Node.js and Electron desktop app)
+async function stopServer() {
   await Promise.allSettled([geyser.stop(), lanRelay.stop()]);
-  process.exit(0);
+  await new Promise((resolve) => {
+    try {
+      server.close(() => resolve());
+    } catch (_) {
+      resolve();
+    }
+  });
 }
 
-process.on('SIGINT', shutdown);
-process.on('SIGTERM', shutdown);
+function startServer(port = PORT) {
+  return new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(port, '0.0.0.0', async () => {
+      server.removeListener('error', reject);
+      await refreshJavaInfo();
+      const net = getLocalNetworkInfo();
+      console.log(`========================================================`);
+      console.log(`  PS5JavaBridge — PS5 Bedrock <-> Java Edition Gateway`);
+      console.log(`  Dashboard: http://localhost:${port}`);
+      console.log(`  LAN IP:    ${net.primaryIp} (${net.primaryInterface || 'local'})`);
+      console.log(`========================================================`);
+      resolve({ port, url: `http://127.0.0.1:${port}`, geyser, lanRelay });
+    });
+  });
+}
 
-server.listen(PORT, '0.0.0.0', async () => {
-  await refreshJavaInfo();
-  const net = getLocalNetworkInfo();
-  console.log(`========================================================`);
-  console.log(`  PS5JavaBridge — PS5 Bedrock <-> Java Edition Gateway`);
-  console.log(`  Dashboard: http://localhost:${PORT}`);
-  console.log(`  LAN IP:    ${net.primaryIp} (${net.primaryInterface || 'local'})`);
-  console.log(`========================================================`);
-});
+if (require.main === module) {
+  const shutdown = async () => {
+    console.log('\nShutting down PS5JavaBridge...');
+    await stopServer();
+    process.exit(0);
+  };
+  process.on('SIGINT', shutdown);
+  process.on('SIGTERM', shutdown);
+  startServer(PORT);
+}
+
+module.exports = { startServer, stopServer, geyser, lanRelay, PORT };

@@ -1,8 +1,8 @@
 {
   "name": "ps5-java-bridge",
-  "version": "1.0.3",
-  "description": "Connect PlayStation 5 Minecraft Bedrock players to Minecraft Java Edition servers via GeyserMC Standalone, PS5 LAN Discovery/Relay, and DNS setup tools.",
-  "main": "server/index.js",
+  "version": "1.1.0",
+  "description": "Connect PlayStation 5 Minecraft Bedrock players to Minecraft Java Edition servers via GeyserMC Standalone, PS5 LAN Discovery/Relay, MCXboxBroadcast, and DNS setup tools.",
+  "main": "electron/main.js",
   "repository": {
     "type": "git",
     "url": "https://github.com/MEZTKING/PS5JavaBridge.git"
@@ -16,7 +16,30 @@
   },
   "scripts": {
     "start": "node server/index.js",
-    "dev": "node --watch server/index.js"
+    "dev": "node --watch server/index.js",
+    "desktop": "electron .",
+    "build:exe": "electron-builder --win portable"
+  },
+  "build": {
+    "appId": "com.ps5javabridge.app",
+    "productName": "PS5JavaBridge",
+    "files": [
+      "electron/**/*",
+      "server/**/*",
+      "public/**/*",
+      "assets/**/*",
+      "package.json"
+    ],
+    "win": {
+      "icon": "assets/icon.ico",
+      "target": [
+        {
+          "target": "portable",
+          "arch": ["x64"]
+        }
+      ],
+      "artifactName": "PS5JavaBridge-Portable.exe"
+    }
   },
   "keywords": [
     "minecraft",
@@ -33,5 +56,9 @@
     "express": "^4.21.2",
     "js-yaml": "^4.1.0",
     "ws": "^8.18.0"
+  },
+  "devDependencies": {
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0"
   }
 }

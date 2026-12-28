@@ -1,13 +1,13 @@
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const EventEmitter = require('events');
 const { execFile, spawn } = require('child_process');
+const { APP_ROOT, DATA_DIR, RUNTIME_DIR, IS_PACKAGED } = require('./paths');
 
-const APP_ROOT = path.join(__dirname, '..');
 const PKG_PATH = path.join(APP_ROOT, 'package.json');
-const DATA_DIR = path.join(APP_ROOT, 'data');
 const STATE_PATH = path.join(DATA_DIR, 'updater-state.json');
-const STAGING_DIR = path.join(APP_ROOT, 'runtime', '.update-staging');
+const STAGING_DIR = path.join(RUNTIME_DIR, '.update-staging');
 
 const PRESERVED_TOP_LEVEL = new Set([
   'data',
@@ -181,6 +181,9 @@ class AppUpdater extends EventEmitter {
             htmlUrl: releaseRes.data.html_url,
             zipballUrl: releaseRes.data.zipball_url,
             targetCommitish: releaseRes.data.target_commitish,
+            exeAsset: Array.isArray(releaseRes.data.assets)
+              ? releaseRes.data.assets.find((a) => /\.exe$/i.test(a.name)) || null
+              : null,
           }
         : null;
 
@@ -279,6 +282,63 @@ class AppUpdater extends EventEmitter {
       }
 
       this.log('info', `Starting in-app update from ${check.owner}/${check.repo} (${check.targetLabel})...`);
+
+      // Method 0: Packaged Windows Portable .exe self-updater
+      if (IS_PACKAGED && process.platform === 'win32') {
+        const exeAsset = check.latestRelease?.exeAsset;
+        if (!exeAsset || !exeAsset.browser_download_url) {
+          throw new Error('Latest release does not include a Windows .exe update package yet.');
+        }
+
+        const dlPath = path.join(os.tmpdir(), `PS5JavaBridge-update-${Date.now()}.exe`);
+        emitProg('downloading', 15, `Downloading ${check.targetLabel} Windows app...`);
+        const res = await fetch(exeAsset.browser_download_url, {
+          redirect: 'follow',
+          headers: { 'User-Agent': 'PS5JavaBridge-Updater/1.1' },
+        });
+        if (!res.ok || !res.body) {
+          throw new Error(`Failed downloading app update (HTTP ${res.status})`);
+        }
+        const total = Number(res.headers.get('content-length')) || exeAsset.size || 0;
+        const out = fs.createWriteStream(dlPath);
+        let received = 0;
+        const reader = res.body.getReader();
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          const buf = Buffer.from(value);
+          out.write(buf);
+          received += buf.length;
+          const pct = total > 0 ? Math.min(96, 15 + Math.round((received / total) * 80)) : 55;
+          emitProg('downloading', pct, `Downloaded ${(received / (1024 * 1024)).toFixed(1)} MB...`);
+        }
+        await new Promise((resolve, reject) => out.end((e) => (e ? reject(e) : resolve())));
+
+        const currentExe = process.env.PORTABLE_EXECUTABLE_FILE || process.execPath;
+        const batPath = path.join(os.tmpdir(), `ps5jb-swap-${Date.now()}.cmd`);
+        const batContent = [
+          '@echo off',
+          'ping 127.0.0.1 -n 3 > nul',
+          `copy /Y "${dlPath}" "${currentExe}" > nul`,
+          'if errorlevel 1 (',
+          `  start "" "${dlPath}"`,
+          ') else (',
+          `  del /F /Q "${dlPath}" > nul 2>&1`,
+          `  start "" "${currentExe}"`,
+          ')',
+          `del /F /Q "%~f0" > nul 2>&1`,
+        ].join('\r\n');
+        fs.writeFileSync(batPath, batContent, 'utf8');
+
+        emitProg('done', 100, `Update ${check.targetLabel} ready — restarting...`);
+        return {
+          updated: true,
+          method: 'portable-exe',
+          swapScript: batPath,
+          newVersion: check.latestRelease.version,
+          targetLabel: check.targetLabel,
+        };
+      }
 
       let methodUsed = 'zipball';
       const gitInfo = await getLocalGitInfo();
@@ -402,12 +462,23 @@ class AppUpdater extends EventEmitter {
     }
   }
 
-  scheduleSelfRestart(cleanupFn) {
-    this.log('info', 'Restarting PS5JavaBridge server to load updated code...');
+  scheduleSelfRestart(cleanupFn, swapScript = null) {
+    this.log('info', 'Restarting PS5JavaBridge to load updated version...');
     setTimeout(async () => {
       try {
         if (cleanupFn) await cleanupFn();
       } catch (_) {}
+
+      if (swapScript && process.platform === 'win32') {
+        const child = spawn('cmd.exe', ['/c', swapScript], {
+          detached: true,
+          stdio: 'ignore',
+          windowsHide: true,
+        });
+        child.unref();
+        process.exit(0);
+        return;
+      }
 
       // Spawn a tiny delayed bootstrapper so the port is freed before the new server binds
       const entryScript = path.join(APP_ROOT, 'server', 'index.js');

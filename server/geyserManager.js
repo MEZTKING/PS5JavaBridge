@@ -4,15 +4,18 @@ const crypto = require('crypto');
 const EventEmitter = require('events');
 const { spawn, execFile } = require('child_process');
 const yaml = require('js-yaml');
-const { PORTABLE_JAVA_DIR } = require('./javaDetector');
+const { RUNTIME_DIR, GEYSER_DIR, PORTABLE_JAVA_DIR } = require('./paths');
 
-const RUNTIME_DIR = path.join(__dirname, '..', 'runtime');
-const GEYSER_DIR = path.join(RUNTIME_DIR, 'geyser');
 const GEYSER_JAR = path.join(GEYSER_DIR, 'Geyser-Standalone.jar');
 const GEYSER_CONFIG = path.join(GEYSER_DIR, 'config.yml');
 const GEYSER_META = path.join(GEYSER_DIR, 'meta.json');
 const FLOODGATE_KEY = path.join(GEYSER_DIR, 'key.pem');
 const SAVED_TOKENS_FILE = path.join(GEYSER_DIR, 'saved-refresh-tokens.json');
+const EXTENSIONS_DIR = path.join(GEYSER_DIR, 'extensions');
+const EXTENSIONS_DISABLED_DIR = path.join(GEYSER_DIR, 'extensions-disabled');
+const XBOX_JAR_NAME = 'MCXboxBroadcastExtension.jar';
+const XBOX_DOWNLOAD_URL =
+  'https://github.com/MCXboxBroadcast/Broadcaster/releases/latest/download/MCXboxBroadcastExtension.jar';
 
 const GEYSER_API_LATEST =
   'https://download.geysermc.org/v2/projects/geyser/versions/latest/builds/latest';
@@ -77,13 +80,15 @@ class GeyserManager extends EventEmitter {
       this.emit('status', this.getStatus());
     }
 
-    // Detect Microsoft OAuth Device Code login prompt so UI can pop up a 1-click button
-    const authCodeMatch = line.match(/enter the code\s+([A-Z0-9-]{6,16})/i);
-    if (authCodeMatch) {
-      const urlMatch = line.match(/(https?:\/\/\S+microsoft\.com\/\S+)/i);
+    // Detect Microsoft OAuth Device Code login prompt (Java login OR MCXboxBroadcast Friend Account)
+    const authCodeMatch = line.match(/(?:enter the code|code:)\s+([A-Z0-9-]{6,16})/i);
+    if (authCodeMatch && /microsoft\.com\/link|login\.live\.com|xbox|sign in/i.test(line)) {
+      const urlMatch = line.match(/(https?:\/\/\S+(?:microsoft\.com|live\.com)\/\S+)/i);
+      const isXbox = /mcxboxbroadcast|xbox/i.test(line);
       this.pendingAuthCode = {
         code: authCodeMatch[1].trim(),
         url: (urlMatch ? urlMatch[1] : 'https://www.microsoft.com/link').replace(/[.,)]+$/, ''),
+        kind: isXbox ? 'xbox-broadcast' : 'java-login',
         detectedAt: Date.now(),
       };
       this.emit('authCode', this.pendingAuthCode);
@@ -139,8 +144,101 @@ class GeyserManager extends EventEmitter {
       configExists: fs.existsSync(GEYSER_CONFIG),
       floodgateKeyExists: fs.existsSync(FLOODGATE_KEY),
       hasSavedTokens: fs.existsSync(SAVED_TOKENS_FILE),
+      xboxBroadcast: this.getXboxBroadcastStatus(),
       meta,
     };
+  }
+
+  getXboxBroadcastStatus() {
+    const activeJar = path.join(EXTENSIONS_DIR, XBOX_JAR_NAME);
+    const disabledJar = path.join(EXTENSIONS_DISABLED_DIR, XBOX_JAR_NAME);
+    const enabled = fs.existsSync(activeJar) && fs.statSync(activeJar).size > 100000;
+    const cachedDisabled = fs.existsSync(disabledJar) && fs.statSync(disabledJar).size > 100000;
+    return {
+      installed: enabled || cachedDisabled,
+      enabled,
+      restartNeeded: false,
+    };
+  }
+
+  async enableXboxBroadcast() {
+    ensureGeyserDir();
+    fs.mkdirSync(EXTENSIONS_DIR, { recursive: true });
+    const activeJar = path.join(EXTENSIONS_DIR, XBOX_JAR_NAME);
+    const disabledJar = path.join(EXTENSIONS_DISABLED_DIR, XBOX_JAR_NAME);
+
+    if (fs.existsSync(activeJar) && fs.statSync(activeJar).size > 100000) {
+      return { ...this.getXboxBroadcastStatus(), restartNeeded: this.state !== 'stopped' };
+    }
+
+    if (fs.existsSync(disabledJar) && fs.statSync(disabledJar).size > 100000) {
+      fs.renameSync(disabledJar, activeJar);
+      this.appendLog('info', 'Enabled MCXboxBroadcast Friend-Session Extension.', 'system');
+      this.emit('status', this.getStatus());
+      return { ...this.getXboxBroadcastStatus(), restartNeeded: this.state !== 'stopped' };
+    }
+
+    this.emit('downloadProgress', {
+      target: 'xbox',
+      phase: 'downloading',
+      percent: 5,
+      detail: 'Downloading MCXboxBroadcast Extension...',
+    });
+    this.appendLog('info', 'Downloading MCXboxBroadcastExtension.jar from official release...', 'system');
+
+    const res = await fetch(XBOX_DOWNLOAD_URL, {
+      redirect: 'follow',
+      headers: { 'User-Agent': 'PS5JavaBridge/1.1' },
+    });
+    if (!res.ok || !res.body) {
+      this.emit('downloadProgress', { target: 'xbox', phase: 'done', percent: 100 });
+      throw new Error(`Failed downloading MCXboxBroadcast (HTTP ${res.status})`);
+    }
+
+    const total = Number(res.headers.get('content-length')) || 0;
+    const tmp = `${activeJar}.tmp`;
+    const out = fs.createWriteStream(tmp);
+    let received = 0;
+    const reader = res.body.getReader();
+
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        const buf = Buffer.from(value);
+        out.write(buf);
+        received += buf.length;
+        const pct = total > 0 ? Math.min(99, Math.round((received / total) * 100)) : 50;
+        this.emit('downloadProgress', {
+          target: 'xbox',
+          phase: 'downloading',
+          percent: pct,
+          detail: `Downloading MCXboxBroadcast (${(received / (1024 * 1024)).toFixed(1)} MB)...`,
+        });
+      }
+      await new Promise((resolve, reject) => out.end((e) => (e ? reject(e) : resolve())));
+      fs.renameSync(tmp, activeJar);
+      this.emit('downloadProgress', { target: 'xbox', phase: 'done', percent: 100 });
+      this.appendLog('info', 'Installed & enabled MCXboxBroadcast Friend-Session Extension!', 'system');
+      this.emit('status', this.getStatus());
+      return { ...this.getXboxBroadcastStatus(), restartNeeded: this.state !== 'stopped' };
+    } catch (err) {
+      try { fs.unlinkSync(tmp); } catch (_) {}
+      this.emit('downloadProgress', { target: 'xbox', phase: 'done', percent: 100 });
+      throw err;
+    }
+  }
+
+  disableXboxBroadcast() {
+    const activeJar = path.join(EXTENSIONS_DIR, XBOX_JAR_NAME);
+    const disabledJar = path.join(EXTENSIONS_DISABLED_DIR, XBOX_JAR_NAME);
+    if (fs.existsSync(activeJar)) {
+      fs.mkdirSync(EXTENSIONS_DISABLED_DIR, { recursive: true });
+      fs.renameSync(activeJar, disabledJar);
+      this.appendLog('info', 'Disabled MCXboxBroadcast Friend-Session Extension.', 'system');
+      this.emit('status', this.getStatus());
+    }
+    return { ...this.getXboxBroadcastStatus(), restartNeeded: this.state !== 'stopped' };
   }
 
   async fetchLatestMetadata() {
