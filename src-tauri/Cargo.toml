@@ -1,6 +1,6 @@
 [package]
 name = "jamptor-connect"
-version = "2.4.2"
+version = "2.4.3"
 description = "Jamptor Connect — Connect PlayStation 5 Minecraft Bedrock players to Java Edition servers"
 authors = ["MEZTKING"]
 edition = "2021"

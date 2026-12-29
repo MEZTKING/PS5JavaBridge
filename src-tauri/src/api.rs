@@ -345,6 +345,15 @@ async fn api_relay_start(State(st): State<AppState>, Json(cfg): Json<RelayConfig
 
 async fn api_relay_stop(State(st): State<AppState>) -> impl IntoResponse {
     let s = st.relay.stop().await;
+    if st.updater.has_pending_install().await && !st.geyser.status().await.running {
+        let upd = st.updater.clone();
+        let g = st.geyser.clone();
+        let r = st.relay.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(900)).await;
+            upd.auto_check_and_update(&g, &r).await;
+        });
+    }
     Json(json!({ "ok": true, "status": s }))
 }
 
@@ -406,17 +415,43 @@ async fn api_packs_list() -> impl IntoResponse {
     Json(json!({ "packs": load_pack_records() }))
 }
 
+fn decode_uri_component_simple(input: &str) -> String {
+    let bytes = input.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            if let Ok(hex_str) = std::str::from_utf8(&bytes[i + 1..i + 3]) {
+                if let Ok(val) = u8::from_str_radix(hex_str, 16) {
+                    out.push(val);
+                    i += 3;
+                    continue;
+                }
+            }
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8(out).unwrap_or_else(|_| input.to_string())
+}
+
 async fn api_packs_upload(State(st): State<AppState>, headers: HeaderMap, body: Bytes) -> Response {
-    let filename = headers
+    let raw_filename = headers
         .get("x-filename")
         .and_then(|v| v.to_str().ok())
-        .unwrap_or("resource_pack.zip")
-        .to_string();
+        .unwrap_or("resource_pack.zip");
+    let filename = decode_uri_component_simple(raw_filename);
     let base_item = headers
         .get("x-base-item")
         .and_then(|v| v.to_str().ok())
         .map(|s| s.to_string());
-    match import_pack_bytes(&filename, &body, None, base_item) {
+    let converted = tokio::task::spawn_blocking(move || {
+        import_pack_bytes(&filename, &body, None, base_item)
+    })
+    .await
+    .unwrap_or_else(|e| Err(format!("Pack conversion task failed: {}", e)));
+
+    match converted {
         Ok(rec) => {
             let restart_needed = st.geyser.status().await.running;
             Json(json!({ "ok": true, "pack": rec, "packs": load_pack_records(), "restartNeeded": restart_needed })).into_response()

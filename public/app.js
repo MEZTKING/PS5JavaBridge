@@ -514,7 +514,7 @@ function renderAppUpdater() {
   const u = state.updaterInfo;
   if (!u) return;
 
-  const ver = `v${u.currentVersion || '2.1.0'}`;
+  const ver = `v${u.currentVersion || '2.4.3'}`;
   $('sidebarAppVersion').textContent = ver;
   $('updCurrentVersion').textContent = ver;
 
@@ -885,6 +885,7 @@ function initEvents() {
       $('serverForm').classList.add('hidden');
       state.lastJavaPing = null;
       await loadOverview();
+      refreshAllServerPings();
       toast('Server saved and selected!', 'success');
     } catch (err) {
       toast(err.message, 'error');
@@ -962,7 +963,7 @@ function initEvents() {
         method: 'POST',
         headers: {
           'Content-Type': 'application/octet-stream',
-          'X-Filename': file.name,
+          'X-Filename': encodeURIComponent(file.name),
         },
         body: buf,
       });
@@ -1118,5 +1119,4 @@ function initEvents() {
   await loadOverview();
   refreshAllServerPings();
   setInterval(refreshAllServerPings, 30000);
-  checkAppUpdates(true);
 })();
