@@ -74,6 +74,10 @@ pub struct StoreData {
     pub selected_java_path: String,
     #[serde(default)]
     pub remembered_gamertags: Vec<String>,
+    #[serde(default)]
+    pub last_relay_host: String,
+    #[serde(default = "default_bedrock_port")]
+    pub last_relay_port: u16,
     pub profiles: Vec<ServerProfile>,
 }
 
@@ -85,6 +89,8 @@ impl Default for StoreData {
             active_profile_id: "local-java".to_string(),
             selected_java_path: "auto".to_string(),
             remembered_gamertags: vec![],
+            last_relay_host: String::new(),
+            last_relay_port: 19132,
             profiles: vec![
                 ServerProfile {
                     id: "local-java".to_string(),
@@ -282,6 +288,19 @@ pub fn set_remembered_gamertags(gamertags: Vec<String>) -> StoreData {
         }
     }
     store.remembered_gamertags = clean;
+    save_store(&store);
+    store
+}
+
+pub fn set_last_relay(host: &str, port: u16) -> StoreData {
+    let mut store = load_store();
+    store.last_relay_host = host
+        .trim()
+        .chars()
+        .filter(|c| !c.is_control() && *c != ' ')
+        .take(253)
+        .collect();
+    store.last_relay_port = port.max(1);
     save_store(&store);
     store
 }

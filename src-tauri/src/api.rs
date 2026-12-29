@@ -11,8 +11,8 @@ use crate::packs::{
 };
 use crate::pingers::{ping_bedrock_server, ping_java_server};
 use crate::store::{
-    delete_profile, get_active_profile, load_store, set_active_profile, set_remembered_gamertags,
-    upsert_profile, ProfileInput,
+    delete_profile, get_active_profile, load_store, set_active_profile, set_last_relay,
+    set_remembered_gamertags, upsert_profile, ProfileInput,
 };
 use crate::updater::AppUpdater;
 use axum::body::Bytes;
@@ -332,8 +332,13 @@ async fn api_relay_start(State(st): State<AppState>, Json(cfg): Json<RelayConfig
         st.geyser.stop().await;
         tokio::time::sleep(Duration::from_millis(150)).await;
     }
+    let host_to_save = cfg.remote_host.clone();
+    let port_to_save = cfg.remote_port;
     match st.relay.start(cfg).await {
-        Ok(s) => Json(json!({ "ok": true, "status": s })).into_response(),
+        Ok(s) => {
+            set_last_relay(&host_to_save, port_to_save);
+            Json(json!({ "ok": true, "status": s })).into_response()
+        }
         Err(e) => err_resp(StatusCode::BAD_REQUEST, e),
     }
 }

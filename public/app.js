@@ -204,7 +204,13 @@ function renderOverview() {
     tagsBox.innerHTML = '';
   }
 
-  // Relay Status
+  // Relay Status & Auto-fill last saved relay target
+  const rHostInput = $('relayRemoteHost');
+  const rPortInput = $('relayRemotePort');
+  if (rHostInput && !rHostInput.value && store.lastRelayHost) {
+    rHostInput.value = store.lastRelayHost;
+    if (rPortInput && store.lastRelayPort) rPortInput.value = store.lastRelayPort;
+  }
   const rPill = $('relayStatusPill');
   if (relay.running) {
     rPill.className = 'status-pill running';
