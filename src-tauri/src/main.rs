@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod api;
+mod bug_report;
 mod geyser;
 mod java_detector;
 mod lan_relay;
@@ -12,6 +13,7 @@ mod store;
 mod updater;
 
 use api::{build_router, AppState};
+use bug_report::BugReporter;
 use geyser::GeyserManager;
 use lan_relay::LanRelay;
 use std::sync::Arc;
@@ -38,6 +40,7 @@ fn main() {
         geyser: GeyserManager::new(events_tx.clone()),
         relay: LanRelay::new(events_tx.clone()),
         updater: AppUpdater::new(events_tx.clone()),
+        bug_reporter: BugReporter::new(),
         events_tx,
         java_cache: Arc::new(Mutex::new(None)),
         firewall_cache: Arc::new(Mutex::new(None)),

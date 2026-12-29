@@ -1,3 +1,4 @@
+use crate::bug_report::BugReporter;
 use crate::geyser::GeyserManager;
 use crate::java_detector::{detect_java_runtimes, JavaDetectionResult};
 use crate::lan_relay::{LanRelay, RelayConfig};
@@ -39,6 +40,7 @@ pub struct AppState {
     pub geyser: GeyserManager,
     pub relay: LanRelay,
     pub updater: AppUpdater,
+    pub bug_reporter: BugReporter,
     pub events_tx: broadcast::Sender<String>,
     pub java_cache: Arc<Mutex<Option<JavaDetectionResult>>>,
     pub firewall_cache: Arc<Mutex<Option<(Instant, u16, FirewallStatus)>>>,
@@ -171,6 +173,7 @@ async fn api_overview(State(st): State<AppState>) -> impl IntoResponse {
         "relay": relay,
         "updater": updater,
         "packs": load_pack_records(),
+        "bugReportEnabled": st.bug_reporter.is_configured(),
         "network": network,
         "firewall": firewall,
         "firewallCommand": fw_cmd,
@@ -510,6 +513,52 @@ async fn api_packs_delete(State(st): State<AppState>, AxumPath(id): AxumPath<Str
     Json(json!({ "ok": true, "packs": packs, "restartNeeded": restart_needed }))
 }
 
+#[derive(Deserialize)]
+struct BugReportReq {
+    summary: Option<String>,
+    details: Option<String>,
+    #[serde(rename = "includeDiagnostics", default = "default_true")]
+    include_diagnostics: bool,
+}
+
+fn default_true() -> bool { true }
+
+async fn api_bug_report(State(st): State<AppState>, Json(body): Json<BugReportReq>) -> Response {
+    let store = load_store();
+    let active = get_active_profile(&store);
+    let geyser = st.geyser.status().await;
+    let relay = st.relay.status().await;
+    let java = st.get_java(false).await;
+    let firewall = st.get_firewall(active.bedrock_port, false).await;
+    let packs = load_pack_records();
+    let logs: Vec<String> = st
+        .geyser
+        .recent_logs()
+        .await
+        .into_iter()
+        .map(|l| format!("[{}] {}", l.source, l.message))
+        .collect();
+
+    match st
+        .bug_reporter
+        .send_report(
+            body.summary.as_deref().unwrap_or(""),
+            body.details.as_deref().unwrap_or(""),
+            body.include_diagnostics,
+            &geyser,
+            &relay,
+            &java,
+            &firewall,
+            &packs,
+            &logs,
+        )
+        .await
+    {
+        Ok(_) => Json(json!({ "ok": true })).into_response(),
+        Err(e) => err_resp(StatusCode::BAD_REQUEST, e),
+    }
+}
+
 pub fn build_router(state: AppState) -> Router {
     Router::new()
         .route("/", get(serve_index))
@@ -543,6 +592,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/packs/optional-pack", post(api_packs_optional))
         .route("/api/packs/{id}/refresh", post(api_packs_refresh))
         .route("/api/packs/{id}", delete(api_packs_delete))
+        .route("/api/bug-report", post(api_bug_report))
         .layer(middleware::from_fn(localhost_guard))
         .with_state(state)
 }

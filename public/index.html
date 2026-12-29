@@ -55,9 +55,10 @@
           </div>
         </div>
         <div class="version-chip" aria-label="App Version">
-          <span id="sidebarAppVersion">v2.4.4</span>
+          <span id="sidebarAppVersion">v2.5.0</span>
           <span class="muted">Jamptor</span>
         </div>
+        <button class="btn btn-ghost btn-sm" id="openBugReportBtn" style="width:100%;">🐛 Report a Bug</button>
         <div class="ws-indicator">
           <span class="dot" id="wsDot"></span>
           <span id="wsLabel">Connecting...</span>
@@ -402,7 +403,7 @@
           <div class="stats-row">
             <div class="stat-box">
               <div class="stat-label">Your Version</div>
-              <div class="stat-val" id="updCurrentVersion">v2.4.4</div>
+              <div class="stat-val" id="updCurrentVersion">v2.5.0</div>
             </div>
             <div class="stat-box">
               <div class="stat-label">Latest Version</div>
@@ -444,6 +445,37 @@
         </details>
       </section>
     </main>
+  </div>
+
+  <!-- Bug Report Modal -->
+  <div class="modal-backdrop hidden" id="bugReportModal">
+    <div class="modal-card">
+      <div class="card-header">
+        <h2>🐛 Report a Bug</h2>
+        <button class="icon-btn" id="closeBugModalBtn" type="button" title="Close">✕</button>
+      </div>
+      <p class="muted" style="margin:0 0 12px;">
+        Describe what went wrong and it will be sent straight to the developer.
+      </p>
+      <form id="bugReportForm" class="simple-form" style="margin-top:0;padding-top:0;border-top:none;">
+        <div class="field">
+          <label for="bugSummaryInput">Short Summary</label>
+          <input id="bugSummaryInput" type="text" maxlength="150" placeholder="e.g. PS5 can't see server in LAN Games" required />
+        </div>
+        <div class="field">
+          <label for="bugDetailsInput">What happened? (optional)</label>
+          <textarea id="bugDetailsInput" rows="4" maxlength="1200" placeholder="Steps you took or any error message you saw..."></textarea>
+        </div>
+        <label class="checkbox-inline">
+          <input id="bugIncludeDiag" type="checkbox" checked />
+          <span>Attach system info &amp; recent logs (helps fix it faster — no passwords or auth codes are included)</span>
+        </label>
+        <div class="form-actions">
+          <button type="button" class="btn btn-ghost btn-sm" id="cancelBugModalBtn">Cancel</button>
+          <button type="submit" class="btn btn-primary btn-sm" id="submitBugReportBtn">Send Bug Report</button>
+        </div>
+      </form>
+    </div>
   </div>
 
   <!-- Toast Container -->

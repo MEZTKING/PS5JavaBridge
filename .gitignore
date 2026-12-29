@@ -3,6 +3,7 @@ runtime/
 data/
 dist/
 src-tauri/target/
+src-tauri/.env.webhook
 *.log
 .DS_Store
 Thumbs.db

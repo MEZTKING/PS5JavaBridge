@@ -1094,6 +1094,40 @@ function initEvents() {
     }
   });
 
+  // Bug Report Modal
+  const closeBugModal = () => $('bugReportModal').classList.add('hidden');
+  $('openBugReportBtn').addEventListener('click', () => {
+    $('bugReportModal').classList.remove('hidden');
+    $('bugSummaryInput').focus();
+  });
+  $('closeBugModalBtn').addEventListener('click', closeBugModal);
+  $('cancelBugModalBtn').addEventListener('click', closeBugModal);
+  $('bugReportModal').addEventListener('click', (e) => {
+    if (e.target === $('bugReportModal')) closeBugModal();
+  });
+  $('bugReportForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      $('submitBugReportBtn').disabled = true;
+      await api('/api/bug-report', {
+        method: 'POST',
+        body: JSON.stringify({
+          summary: $('bugSummaryInput').value,
+          details: $('bugDetailsInput').value,
+          includeDiagnostics: $('bugIncludeDiag').checked,
+        }),
+      });
+      $('bugSummaryInput').value = '';
+      $('bugDetailsInput').value = '';
+      closeBugModal();
+      toast('Bug report sent! Thanks for letting us know.', 'success');
+    } catch (err) {
+      toast(err.message, 'error');
+    } finally {
+      $('submitBugReportBtn').disabled = false;
+    }
+  });
+
   // Updater & Geyser buttons
   $('checkAppUpdateBtn').addEventListener('click', () => checkAppUpdates(false));
   $('installAppUpdateBtn').addEventListener('click', installAppUpdate);
