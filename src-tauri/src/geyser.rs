@@ -761,17 +761,23 @@ impl GeyserManager {
     }
 
     pub async fn stop(&self) -> GeyserStatus {
+        let mut already_stopped = false;
         let (stdin_opt, pid_opt) = {
             let mut g = self.inner.lock().await;
             g.user_stopped = true;
             g.crash_restarts = 0;
             g.pending_auth = None;
             if g.state == "stopped" {
-                return self.status().await;
+                already_stopped = true;
+                (None, None)
+            } else {
+                g.state = "stopping".to_string();
+                (g.stdin.take(), g.child_pid)
             }
-            g.state = "stopping".to_string();
-            (g.stdin.take(), g.child_pid)
         };
+        if already_stopped {
+            return self.status().await;
+        }
         self.emit_status().await;
 
         if let Some(mut stdin) = stdin_opt {
@@ -782,7 +788,8 @@ impl GeyserManager {
         // Wait up to 5s for graceful stop, then force-terminate by PID
         for _ in 0..25 {
             tokio::time::sleep(std::time::Duration::from_millis(200)).await;
-            if self.inner.lock().await.state == "stopped" {
+            let is_stopped = { self.inner.lock().await.state == "stopped" };
+            if is_stopped {
                 return self.status().await;
             }
         }

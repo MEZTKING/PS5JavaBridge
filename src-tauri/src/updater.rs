@@ -224,7 +224,7 @@ impl AppUpdater {
                 pending_install: pending,
                 update_summary: if newer {
                     if pending {
-                        format!("Update {} downloaded — installing automatically when bridge stops.", tag)
+                        format!("Update {} downloaded — installing automatically...", tag)
                     } else {
                         format!("New version {} available — updating automatically...", tag)
                     }
