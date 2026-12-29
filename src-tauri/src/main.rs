@@ -62,6 +62,18 @@ fn main() {
             let _ = st_bg.get_java(true).await;
             let _ = st_bg.get_firewall(19132, true).await;
         });
+        // Automatic background update check on startup + every 30 minutes
+        let st_upd = state.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+            st_upd.updater.auto_check_and_update(&st_upd.geyser, &st_upd.relay).await;
+            let mut interval = tokio::time::interval(std::time::Duration::from_secs(1800));
+            interval.tick().await;
+            loop {
+                interval.tick().await;
+                st_upd.updater.auto_check_and_update(&st_upd.geyser, &st_upd.relay).await;
+            }
+        });
         bound_port
     });
 

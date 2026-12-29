@@ -262,6 +262,16 @@ async fn api_geyser_start(State(st): State<AppState>) -> Response {
 
 async fn api_geyser_stop(State(st): State<AppState>) -> impl IntoResponse {
     let status = st.geyser.stop().await;
+    // If an update finished downloading while playing, apply it automatically now!
+    if st.updater.has_pending_install().await && !st.relay.status().await.running {
+        let upd = st.updater.clone();
+        let g = st.geyser.clone();
+        let r = st.relay.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(900)).await;
+            upd.auto_check_and_update(&g, &r).await;
+        });
+    }
     Json(json!({ "ok": true, "status": status }))
 }
 
@@ -352,7 +362,17 @@ struct UpdaterQuery {
 async fn api_updater_status(State(st): State<AppState>, Query(q): Query<UpdaterQuery>) -> Response {
     if q.check.as_deref() == Some("1") {
         match st.updater.check().await {
-            Ok(info) => Json(info).into_response(),
+            Ok(info) => {
+                if info.update_available {
+                    let upd = st.updater.clone();
+                    let g = st.geyser.clone();
+                    let r = st.relay.clone();
+                    tokio::spawn(async move {
+                        upd.auto_check_and_update(&g, &r).await;
+                    });
+                }
+                Json(info).into_response()
+            }
             Err(e) => err_resp(StatusCode::BAD_GATEWAY, e),
         }
     } else {
@@ -361,12 +381,12 @@ async fn api_updater_status(State(st): State<AppState>, Query(q): Query<UpdaterQ
 }
 
 async fn api_updater_apply(State(st): State<AppState>) -> Response {
-    match st.updater.download_and_prepare_swap().await {
+    match st.updater.prepare_install_now().await {
         Ok((new_ver, bat_path)) => {
             let geyser = st.geyser.clone();
             let relay = st.relay.clone();
             tokio::spawn(async move {
-                tokio::time::sleep(std::time::Duration::from_millis(700)).await;
+                tokio::time::sleep(std::time::Duration::from_millis(600)).await;
                 let _ = geyser.stop().await;
                 let _ = relay.stop().await;
                 AppUpdater::launch_swap_and_exit(bat_path);

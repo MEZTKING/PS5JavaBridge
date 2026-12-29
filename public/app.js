@@ -532,18 +532,30 @@ function renderAppUpdater() {
   }
 
   if (u.updateAvailable) {
-    badge.textContent = `Update Ready`;
+    badge.textContent = u.autoUpdating
+      ? 'Updating...'
+      : u.pendingInstall
+      ? 'Ready to Install'
+      : 'Update Available';
     badge.className = 'status-tag ok';
-    $('updStatusShort').textContent = `${latestLabel} ready`;
-    installBtn.disabled = false;
-    installBtn.textContent = `Update to ${latestLabel} & Restart`;
+    $('updStatusShort').textContent = u.autoUpdating
+      ? `Downloading ${latestLabel}...`
+      : u.pendingInstall
+      ? `${latestLabel} downloaded`
+      : `${latestLabel} ready`;
+    installBtn.disabled = Boolean(u.autoUpdating);
+    installBtn.textContent = u.autoUpdating
+      ? `Downloading ${latestLabel}...`
+      : `Install ${latestLabel} & Restart`;
     banner.classList.remove('hidden');
     navBadge.classList.remove('hidden');
-    $('appUpdateBannerTitle').textContent = `New version ${latestLabel} is ready to install!`;
+    $('bannerInstallUpdateBtn').disabled = Boolean(u.autoUpdating);
+    $('bannerInstallUpdateBtn').textContent = u.autoUpdating ? 'Updating...' : 'Install Now';
+    $('appUpdateBannerTitle').textContent = u.updateSummary || `Updating to ${latestLabel}...`;
   } else {
     badge.textContent = 'Up to Date';
     badge.className = 'status-tag ok';
-    $('updStatusShort').textContent = 'Up to date';
+    $('updStatusShort').textContent = 'Auto-update ON';
     installBtn.disabled = true;
     installBtn.textContent = 'Up to Date';
     banner.classList.add('hidden');
@@ -618,21 +630,24 @@ async function installAppUpdate() {
   try {
     $('installAppUpdateBtn').disabled = true;
     $('bannerInstallUpdateBtn').disabled = true;
-    toast('Downloading and installing update...', 'info');
+    toast('Downloading and installing update automatically...', 'info');
     const res = await api('/api/updater/apply', {
       method: 'POST',
-      body: JSON.stringify({ channel: 'releases', autoRestart: true }),
+      body: JSON.stringify({ autoRestart: true }),
     });
     if (res.updated) {
       state.restartingForUpdate = true;
-      toast(`Updated to v${res.newVersion}! Restarting app...`, 'success');
+      toast(`Installing v${res.newVersion} — Jamptor Connect will reopen automatically!`, 'success');
     } else {
       toast(res.message || 'Already up to date.', 'info');
     }
   } catch (err) {
     toast(`Update failed: ${err.message}`, 'error');
-    $('installAppUpdateBtn').disabled = false;
-    $('bannerInstallUpdateBtn').disabled = false;
+  } finally {
+    if (!state.restartingForUpdate) {
+      $('installAppUpdateBtn').disabled = false;
+      $('bannerInstallUpdateBtn').disabled = false;
+    }
   }
 }
 
@@ -740,6 +755,9 @@ function connectWebSocket() {
       } else if (msg.type === 'updaterStatus') {
         state.updaterInfo = msg.payload;
         renderAppUpdater();
+      } else if (msg.type === 'autoUpdatingNow') {
+        state.restartingForUpdate = true;
+        toast(`Installing Jamptor Connect v${msg.payload?.version || ''} automatically — restarting now...`, 'success');
       } else if (msg.type === 'downloadProgress') {
         const p = msg.payload;
         const banner = $('downloadBanner');
